@@ -1,5 +1,5 @@
 import 'react-native-gesture-handler';
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Platform, View, Text, ScrollView, StyleSheet, ActivityIndicator, AppState,
 } from 'react-native';
@@ -25,6 +25,7 @@ import { useAuth } from './src/hooks/useAuth';
 import { drainSyncQueue } from './src/utils/syncWorkout';
 import { getExerciseHistory, refreshExerciseHistory } from './src/utils/exerciseHistory';
 import { ensureNotificationChannels } from './src/utils/notifications';
+import { loadActiveSession } from './src/utils/activeSession';
 import LoginScreen         from './src/screens/LoginScreen';
 import SessionListScreen   from './src/screens/SessionListScreen';
 import SessionEditorScreen from './src/screens/SessionEditorScreen';
@@ -117,7 +118,33 @@ function Tabs() {
 function AppNavigator() {
   const { session, loading } = useAuth();
 
-  if (loading) {
+  // ── Pick up an interrupted training session ──────────────────────────────────────
+  //
+  // Android kills a backgrounded app whenever it wants the memory, and the one
+  // screen that cannot afford to lose its state is the one you background for
+  // five minutes between sets. TrainingScreen mirrors itself to disk; this is
+  // the other half — the navigator opens with Training already on top of the
+  // tabs, carrying the snapshot, so a killed process comes back to the set it
+  // was on rather than to the session list.
+  //
+  // `undefined` means "not looked yet", `null` means "nothing to resume" —
+  // the two have to be distinguishable, or the first frame would build the
+  // navigator without the session and then be unable to add it.
+  const [resume, setResume] = useState(undefined);
+  useEffect(() => {
+    let alive = true;
+    loadActiveSession()
+      .then(s => { if (alive) setResume(s ?? null); })
+      .catch(() => { if (alive) setResume(null); });
+    return () => { alive = false; };
+  }, []);
+
+  // Signing out clears the snapshot on disk; this drops the copy already in
+  // hand, so signing back in does not reopen the previous account's session.
+  // Gated on `loading`, because session is null while auth is still resolving.
+  useEffect(() => { if (!loading && !session) setResume(null); }, [loading, session]);
+
+  if (loading || resume === undefined) {
     return (
       <View style={{ flex: 1, backgroundColor: Colors.base, alignItems: 'center', justifyContent: 'center' }}>
         <ActivityIndicator color={Colors.ember} size="large" />
@@ -127,27 +154,35 @@ function AppNavigator() {
 
   if (!session) return <LoginScreen />;
 
+  // Training sits ON the stack above Tabs rather than replacing it, so END and
+  // the back gesture land on the session list exactly as they always have.
+  const initialState = resume
+    ? { index: 1, routes: [{ name: 'Tabs' }, { name: 'Training', params: { resume } }] }
+    : undefined;
+
   return (
-    <Stack.Navigator
-      initialRouteName="Tabs"
-      screenOptions={{
-        headerShown: false,
-        cardStyle: { backgroundColor: Colors.base, flex: 1 },
-        animation: 'slide_from_right',
-      }}
-    >
-      <Stack.Screen name="Tabs" component={Tabs} />
-      {/* Modes — pushed over the tab bar, not inside it. Training keeps the
-          screen awake and owns the back button; wandering into the dashboard
-          mid-set should not be one tap away. */}
-      <Stack.Screen name="Training"      component={TrainingScreen} />
-      <Stack.Screen name="Summary"       component={SummaryScreen} />
-      <Stack.Screen name="SessionEditor" component={SessionEditorScreen} />
-      <Stack.Screen name="ExerciseDetail" component={ExerciseDetailScreen} />
-      <Stack.Screen name="SessionDetail"  component={SessionDetailScreen} />
-      {/* Linked from nowhere — long-press the "Kinetic" wordmark to reach it. */}
-      <Stack.Screen name="DevIcons"      component={DevIconsScreen} />
-    </Stack.Navigator>
+    <NavigationContainer initialState={initialState}>
+      <Stack.Navigator
+        initialRouteName="Tabs"
+        screenOptions={{
+          headerShown: false,
+          cardStyle: { backgroundColor: Colors.base, flex: 1 },
+          animation: 'slide_from_right',
+        }}
+      >
+        <Stack.Screen name="Tabs" component={Tabs} />
+        {/* Modes — pushed over the tab bar, not inside it. Training keeps the
+            screen awake and owns the back button; wandering into the dashboard
+            mid-set should not be one tap away. */}
+        <Stack.Screen name="Training"      component={TrainingScreen} />
+        <Stack.Screen name="Summary"       component={SummaryScreen} />
+        <Stack.Screen name="SessionEditor" component={SessionEditorScreen} />
+        <Stack.Screen name="ExerciseDetail" component={ExerciseDetailScreen} />
+        <Stack.Screen name="SessionDetail"  component={SessionDetailScreen} />
+        {/* Linked from nowhere — long-press the "Kinetic" wordmark to reach it. */}
+        <Stack.Screen name="DevIcons"      component={DevIconsScreen} />
+      </Stack.Navigator>
+    </NavigationContainer>
   );
 }
 
@@ -213,10 +248,10 @@ export default function App() {
     <ErrorBoundary>
       <GestureHandlerRootView style={{ flex: 1 }}>
         <SafeAreaProvider style={{ flex: 1 }}>
-          <NavigationContainer>
-            <StatusBar style="light" backgroundColor={Colors.base} />
-            <AppNavigator />
-          </NavigationContainer>
+          {/* The NavigationContainer lives in AppNavigator, which is where
+              the resumed-session state it has to be built with is known. */}
+          <StatusBar style="light" backgroundColor={Colors.base} />
+          <AppNavigator />
         </SafeAreaProvider>
       </GestureHandlerRootView>
     </ErrorBoundary>

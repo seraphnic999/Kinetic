@@ -24,6 +24,7 @@ import { initAudio, loadSounds, unloadSounds, playRestBeep, playIntervalBeep, pl
 import { requestNotificationPermissions, scheduleTimerNotification, cancelTimerNotification, cancelAllTimerNotifications } from '../utils/notifications';
 import { syncWorkout } from '../utils/syncWorkout';
 import { generateId } from '../utils/storage';
+import { saveActiveSession, clearActiveSession } from '../utils/activeSession';
 import { EXERCISE_TYPES, BODY_SECTIONS, EXERCISES_BY_SECTION, WARMUP_TYPES, CARDIO_TYPES, CARDIO_TYPE_LABELS } from '../data/exercises';
 import { Stepper } from '../components/Stepper';
 
@@ -976,12 +977,20 @@ function DoneBar({ label }) {
 export default function TrainingScreen({ navigation, route }) {
   useKeepAwake();
 
-  const { session: sessionParam, adHoc = false } = route.params ?? {};
+  // A session picked up where it was left off — see src/utils/activeSession.js.
+  // Android can kill this app the moment it is backgrounded, so the screen has
+  // to be able to start from a snapshot as well as from a template. Held in a
+  // ref because it seeds the initial state and must not be re-read on a later
+  // render, whatever happens to route.params afterwards.
+  const resume = useRef(route.params?.resume ?? null).current;
+
+  const sessionParam = resume ? resume.sessionParam : route.params?.session;
+  const adHoc        = resume ? !!resume.adHoc      : (route.params?.adHoc ?? false);
 
   // Ad-hoc mode: exercises live in state, not in a pre-defined session
-  const sessionIdRef    = useRef(sessionParam?.id ?? generateId());
-  const sessionNameRef  = useRef(sessionParam?.name ?? `Quick Training — ${new Date().toLocaleDateString('en',{month:'short',day:'numeric'})}`);
-  const [adHocExercises, setAdHocExercises] = useState(sessionParam?.exercises ?? []);
+  const sessionIdRef    = useRef(resume?.sessionId ?? sessionParam?.id ?? generateId());
+  const sessionNameRef  = useRef(resume?.sessionName ?? sessionParam?.name ?? `Quick Training — ${new Date().toLocaleDateString('en',{month:'short',day:'numeric'})}`);
+  const [adHocExercises, setAdHocExercises] = useState(resume?.adHocExercises ?? sessionParam?.exercises ?? []);
   const [showQuickAdd,   setShowQuickAdd]   = useState(false);
 
   // Exercises added after the session started. A planned session could not
@@ -989,7 +998,7 @@ export default function TrainingScreen({ navigation, route }) {
   // what you actually did instead — the app quietly stopped matching the
   // training. They live separately from the template: adding one here changes
   // today, never the saved session.
-  const [addedExercises, setAddedExercises] = useState([]);
+  const [addedExercises, setAddedExercises] = useState(resume?.addedExercises ?? []);
 
   // Computed session view — reactive in both modes now.
   const session = adHoc
@@ -999,8 +1008,15 @@ export default function TrainingScreen({ navigation, route }) {
       ? { ...sessionParam, exercises: withAdded(sessionParam.exercises, addedExercises) }
       : sessionParam;
 
+  // A rest that had already run out while the app was gone is simply over. It
+  // comes back finished rather than beeping minutes late for a set that was
+  // done before the process died.
+  const resumeRest = useRef(
+    resume?.rest?.active && resume.rest.endAt > Date.now() ? resume.rest : null
+  ).current;
+
   // ── Timeline ─────────────────────────────────────────────────────────────
-  const timelineRef = useRef([{ t: 0, action: 'session_start' }]);
+  const timelineRef = useRef(resume?.timeline ?? [{ t: 0, action: 'session_start' }]);
   const startTimeRef = useRef(null); // set once on mount, used by addEvent
   const addEvent = useCallback((action, details = {}) => {
     if (!startTimeRef.current) return;
@@ -1030,19 +1046,27 @@ export default function TrainingScreen({ navigation, route }) {
   // Which exercise this rest belongs to. Rest exists BETWEEN sets of one
   // exercise, so when it ends the right place to be is back in that exercise —
   // not in the list, hunting for the row you were already on.
-  const restFromId = useRef(null);
+  const restFromId = useRef(resumeRest?.fromId ?? null);
 
-  const [restSec, setRestSec]         = useState(session?.restTimerSecs ?? 60);
-  const [restActive, setRestActive]   = useState(false);
-  const restEndTimeRef                = useRef(null); // absolute ms timestamp rest is due to end
+  const [restSec, setRestSec]         = useState(() => resumeRest
+    ? Math.max(1, Math.round((resumeRest.endAt - Date.now()) / 1000))
+    : (session?.restTimerSecs ?? 60));
+  const [restActive, setRestActive]   = useState(!!resumeRest);
+  const restEndTimeRef                = useRef(resumeRest?.endAt ?? null); // absolute ms timestamp rest is due to end
 
   // Navigation state
-  const [selectedId, setSelectedId] = useState(null);
+  const [selectedId, setSelectedId] = useState(resume?.selectedId ?? null);
   const selectedIdRef = useRef(null);
   useEffect(() => { selectedIdRef.current = selectedId; }, [selectedId]);
 
   // Exercise states
-  const [exStates, setExStates] = useState(() => initExerciseStates(session?.exercises));
+  const [exStates, setExStates] = useState(() => {
+    const fresh = initExerciseStates(session?.exercises);
+    // Snapshot wins per exercise, but anything it does not cover still gets a
+    // fresh state — a snapshot from an older build cannot leave an exercise
+    // with no state at all, which would break the row that renders it.
+    return resume?.exStates ? { ...fresh, ...resume.exStates } : fresh;
+  });
   const exStatesRef = useRef(exStates);
   useEffect(() => { exStatesRef.current = exStates; }, [exStates]);
 
@@ -1059,14 +1083,18 @@ export default function TrainingScreen({ navigation, route }) {
   }, [liveExercises.length]);
 
   // Performance order
-  const [perfOrder, setPerfOrder] = useState([]);
-  const [startTime]               = useState(new Date());
+  const [perfOrder, setPerfOrder] = useState(resume?.perfOrder ?? []);
+  const [startTime]               = useState(() => resume?.startTime ? new Date(resume.startTime) : new Date());
 
   // Set startTimeRef once so addEvent can compute elapsed seconds
   useEffect(() => { startTimeRef.current = startTime.getTime(); }, [startTime]);
 
   // Flag to allow programmatic navigation without triggering the back confirm dialog
   const navigatingAway = useRef(false);
+  // Set once the session is over. From then on the snapshot on disk has been
+  // deleted and must not be written again by a trailing state update —
+  // otherwise ending a session would leave one last copy behind to resume.
+  const endedRef = useRef(false);
 
   // ─── Intercept Android back / swipe-back ────────────────────────────────
   useEffect(() => {
@@ -1080,6 +1108,10 @@ export default function TrainingScreen({ navigation, route }) {
           { text: 'Keep Training', style: 'cancel' },
           { text: 'End & Exit', style: 'destructive', onPress: () => {
             navigatingAway.current = true;
+            // Walked out on purpose: drop the snapshot, or the next launch
+            // would reopen the very session that was just abandoned.
+            endedRef.current = true;
+            clearActiveSession();
             navigation.dispatch(e.data.action);
           }},
         ]
@@ -1155,7 +1187,7 @@ export default function TrainingScreen({ navigation, route }) {
   // ─── Warmup timer ────────────────────────────────────────────────────────
   const warmupEx = useMemo(() => session?.exercises?.find(e => e.type === EXERCISE_TYPES.WARMUP), [session]);
   const warmupRef = useRef(null);
-  const warmupEndTimeRef = useRef(null); // absolute ms timestamp warmup is due to end
+  const warmupEndTimeRef = useRef(resume?.timerEnds?.warmup ?? null); // absolute ms timestamp warmup is due to end
   useEffect(() => { if (warmupEx) warmupRef.current = exStates[warmupEx.id]; }, [exStates, warmupEx]);
 
   const warmupTick = useCallback(() => {
@@ -1188,7 +1220,7 @@ export default function TrainingScreen({ navigation, route }) {
   const cardioSubtype = getCardioType(cardioEx);
   const intervalsEx = cardioEx; // kept as an alias below — only used when subtype === 'intervals'
   const intervalsRef = useRef(null);
-  const intervalsPhaseEndRef = useRef(null); // absolute ms timestamp current phase is due to end
+  const intervalsPhaseEndRef = useRef(resume?.timerEnds?.intervalsPhase ?? null); // absolute ms timestamp current phase is due to end
   useEffect(() => { if (cardioEx) intervalsRef.current = exStates[cardioEx.id]; }, [exStates, cardioEx]);
 
   const intervalsTick = useCallback(() => {
@@ -1244,7 +1276,7 @@ export default function TrainingScreen({ navigation, route }) {
   // ─── Cardio timer (Treadmill / Stairs subtypes) ─────────────────────────
   // Single background-resilient countdown, anchored to an absolute end
   // timestamp — mirrors the Warmup timer exactly (no phase cycling needed).
-  const cardioLengthEndRef = useRef(null); // absolute ms timestamp the length is due to end
+  const cardioLengthEndRef = useRef(resume?.timerEnds?.cardioLength ?? null); // absolute ms timestamp the length is due to end
 
   const cardioLengthTick = useCallback(() => {
     if (!cardioEx || cardioSubtype === CARDIO_TYPES.INTERVALS || cardioLengthEndRef.current == null) return;
@@ -1289,6 +1321,101 @@ export default function TrainingScreen({ navigation, route }) {
     });
     return () => sub.remove();
   }, [startTime, restTick, warmupTick, intervalsTick, cardioLengthTick]);
+
+  // ─── The live session, mirrored to disk ────────────────────────────────────
+  //
+  // Leaving the app for a few minutes mid-session — a message, the music, a
+  // phone call — is enough for Android to reclaim the process, and everything
+  // on this screen lived in component state, so coming back landed on the
+  // session list with the workout gone.
+  //
+  // Hence a snapshot after every change, which App.js reopens this screen on
+  // at launch. The timers survive it because they were already anchored to
+  // absolute timestamps rather than tick counts: the anchors travel in the
+  // snapshot and each tick recomputes from real elapsed time on the way back,
+  // the same path that already handles a spell in the background.
+  //
+  // The anchors are written only while their timer is actually running. A
+  // paused timer keeps its stale anchor in the ref — pausing never clears it,
+  // because resuming overwrites it — and storing that would have the resumed
+  // session race to catch up with a deadline nobody is counting down to.
+  const snapshot = useCallback(() => ({
+    sessionParam,
+    adHoc,
+    sessionId:   sessionIdRef.current,
+    sessionName: sessionNameRef.current,
+    adHocExercises,
+    addedExercises,
+    startTime:   startTime.getTime(),
+    timeline:    timelineRef.current,
+    exStates,
+    perfOrder,
+    selectedId,
+    rest: {
+      active: restActive,
+      endAt:  restEndTimeRef.current,
+      fromId: restFromId.current,
+    },
+    timerEnds: {
+      warmup:         warmupEx && exStates[warmupEx.id]?.isRunning ? warmupEndTimeRef.current     : null,
+      intervalsPhase: cardioEx && exStates[cardioEx.id]?.isRunning ? intervalsPhaseEndRef.current : null,
+      cardioLength:   cardioEx && exStates[cardioEx.id]?.isRunning ? cardioLengthEndRef.current   : null,
+    },
+  }), [sessionParam, adHoc, adHocExercises, addedExercises, startTime,
+       exStates, perfOrder, selectedId, restActive, warmupEx, cardioEx]);
+
+  const snapshotRef = useRef(snapshot);
+  useEffect(() => { snapshotRef.current = snapshot; }, [snapshot]);
+
+  useEffect(() => {
+    if (endedRef.current) return;
+    saveActiveSession(snapshot());
+  }, [snapshot]);
+
+  // Going to the background is the last moment anything of ours is guaranteed
+  // to run before the process can be killed, so that write skips the debounce.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active' || endedRef.current) return;
+      saveActiveSession(snapshotRef.current(), { immediate: true });
+    });
+    return () => sub.remove();
+  }, []);
+
+  // ─── Re-arm the timer alerts after a resume ────────────────────────────────
+  //
+  // A scheduled notification outlives the process that scheduled it, but its
+  // identifier does not: after a restart the refs are empty, so a resumed
+  // session could neither cancel the old alerts nor schedule around them — a
+  // "rest over" from the killed run would fire in the middle of the next set.
+  // Clear every one and schedule again from the restored anchors.
+  useEffect(() => {
+    if (!resume) return;
+    let alive = true;
+    (async () => {
+      // The granted-permission flag is module state, so it reads false after a
+      // restart however long the permission has actually been held.
+      await requestNotificationPermissions();
+      await cancelAllTimerNotifications();
+      if (!alive) return;
+      // Scheduling takes a moment, and a timer with a second left on it can
+      // run out inside that moment — in which case whoever ended it called
+      // cancel on a ref that was still empty. So the anchor is re-read after
+      // the await: if it has moved or gone, this alert is already unwanted.
+      const arm = async (anchorRef, notifRef, body, sound) => {
+        const at = anchorRef.current;
+        if (!at || at <= Date.now()) return;
+        const id = await scheduleTimerNotification(Math.ceil((at - Date.now()) / 1000), body, sound);
+        if (!alive || anchorRef.current !== at) { cancelTimerNotification(id); return; }
+        notifRef.current = id;
+      };
+      await arm(restEndTimeRef,         restNotifRef,         'Rest over — time to lift! 💪',       'beep_rest.wav');
+      await arm(warmupEndTimeRef,       warmupNotifRef,       'Warmup complete — session started!',   'beep_rest.wav');
+      await arm(cardioLengthEndRef,     cardioLengthNotifRef, 'Cardio complete!',                      'beep_rest.wav');
+      await arm(intervalsPhaseEndRef,   intervalsNotifRef,    'Intervals — next phase 🏃',         'beep_interval.wav');
+    })();
+    return () => { alive = false; };
+  }, []);
 
   // ─── Helpers ─────────────────────────────────────────────────────────────
   const addToPerfOrder = useCallback((id) => {
@@ -1418,6 +1545,10 @@ export default function TrainingScreen({ navigation, route }) {
     playCompleteSound();
     cancelAllTimerNotifications();
     if (save) syncWorkout(summary);
+    // The session is a finished workout now, not an in-progress one: the
+    // snapshot has served its purpose and goes before the Summary is pushed.
+    endedRef.current = true;
+    clearActiveSession();
     navigatingAway.current = true;
     navigation.replace('Summary', {
       summary,

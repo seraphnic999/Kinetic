@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../config/supabase';
 import { syncSessions, clearSessionCache } from '../utils/storage';
+import { clearActiveSession } from '../utils/activeSession';
 import { clearExerciseHistory } from '../utils/exerciseHistory';
 
 /**
@@ -44,6 +45,9 @@ export async function signOut() {
   // A cache of the previous account's lifts must not greet the next person
   // with "last time: 120 kg" for a lift they have never done.
   await clearExerciseHistory();
+  // An in-progress session belongs to whoever was signed in. Left behind, the
+  // next launch would resume it under the next account.
+  await clearActiveSession();
   try {
     const { error } = await supabase.auth.signOut();
     if (error) throw error;
