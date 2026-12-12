@@ -141,8 +141,23 @@ function Tabs() {
   return (
     <Tab.Navigator
       tabBar={props => <TabBar {...props} />}
+      // Both of these hand tab visibility BACK to React, and both are needed.
+      //
+      // `detachInactiveScreens` defaults to true on Android, which puts the
+      // scenes under react-native-screens' native management. On this
+      // RN/screens pairing that management is broken: the Train scene came out
+      // laid out and accessible -- uiautomator listed every control on it --
+      // and simply not painted. Before, it was Stats drawing over the top of
+      // it. Two faces of the same thing: the tab the bar says is focused is
+      // not the tab on the glass.
+      //
+      // `freezeOnBlur` suspends a blurred tab's React subtree, and the
+      // focus-aware wrapper below lives INSIDE that subtree -- a suspended
+      // scene cannot re-render itself into view when focus comes back.
+      detachInactiveScreens={false}
       screenOptions={{
         headerShown: false,
+        freezeOnBlur: false,
         sceneStyle: { backgroundColor: Colors.base },
       }}
     >

@@ -355,6 +355,22 @@ export default function SessionDetailScreen({ navigation, route }) {
     setEdits(prev => ({ ...prev, [row.id]: { ...prev[row.id], ...summaryOf(summarySets) } }));
   };
 
+  /**
+   * Put everything back as it was found.
+   *
+   * Every piece of pending state, in one place, because this started life as
+   * "clear the edits and the timeline" and silently stopped covering removals
+   * and additions the moment those existed -- leaving Discard looking like it
+   * had worked while an exercise was still queued for deletion, ready to be
+   * written by the next Save.
+   */
+  const discard = () => {
+    setEdits({});
+    setTl(null);
+    setRemoved(new Set());
+    setAdded([]);
+  };
+
   const save = async () => {
     setSaving(true);
     try {
@@ -415,10 +431,7 @@ export default function SessionDetailScreen({ navigation, route }) {
           .from('workout_exercises').update(clean).eq('id', rowId);
         if (error) throw error;
       }
-      setEdits({});
-      setTl(null);
-      setRemoved(new Set());
-      setAdded([]);
+      discard();   // everything pending is now persisted; clear it all
       // The cached "last time" is now wrong for anything touched here.
       await refreshExerciseHistory();
       await load();
@@ -675,7 +688,7 @@ export default function SessionDetailScreen({ navigation, route }) {
 
       {dirty ? (
         <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, Spacing.md) }]}>
-          <TouchableOpacity style={s.discard} onPress={() => { setEdits({}); setTl(null); }}
+          <TouchableOpacity style={s.discard} onPress={discard}
                             activeOpacity={0.8} accessibilityRole="button">
             <Text style={s.discardTxt}>Discard</Text>
           </TouchableOpacity>

@@ -2,7 +2,7 @@
   "expo": {
     "name": "Kinetic",
     "slug": "Kinetic",
-    "version": "1.9.4",
+    "version": "1.9.6",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -17,7 +17,7 @@
     },
     "android": {
       "package": "com.seraphnic999.kinetic",
-      "versionCode": 27,
+      "versionCode": 29,
       "newArchEnabled": true,
       "adaptiveIcon": {
         "foregroundImage": "./assets/android-icon-foreground.png",
