@@ -15,6 +15,7 @@ import { WeightField, RepsField } from '../components/NumberField';
 import { LoadTypeChoice } from '../components/LoadTypeChoice';
 import { RestHero } from '../components/RestHero';
 import { EmptyState } from '../components/States';
+import { ExerciseArt } from '../components/ExerciseArt';
 import { formatTime } from '../utils/time';
 import { lbLabel } from '../utils/units';
 import { lastFor, getExerciseHistory, peekExerciseHistory } from '../utils/exerciseHistory';
@@ -267,6 +268,9 @@ function RegularDetail({ exercise, state, onUpdate }) {
 
   return (
     <View style={d.body}>
+      {/* Which lift this actually is, before the numbers. Tap to enlarge. */}
+      <ExerciseArt name={getExerciseName(exercise)} height={120} />
+
       <View style={d.progress}>
         <SetPips total={total} done={done} size={12} />
         <Text style={d.progressTxt}>
@@ -660,6 +664,9 @@ function ExercisePicker({ value, onChange }) {
               placeholderTextColor={Colors.textMuted}
             />
           )}
+          {/* Confirms the pick before you commit to it — the chip names alone
+              do not separate, say, a Pec Deck from a Cable Crossover. */}
+          <ExerciseArt name={name} height={110} style={qam.art} />
         </>
       ) : bodySection === 'Other' ? (
         <>
@@ -936,6 +943,7 @@ const qam = StyleSheet.create({
   chipActive:  { backgroundColor: Colors.ember },
   chipTxt:     { ...Typography.bodySmall, color: Colors.textMuted },
   chipActiveTxt:{ color: Colors.base },
+  art:         { marginTop: Spacing.xs },
   stepperRow:  { flexDirection: 'row', gap: Spacing.sm },
   timerHint:   { ...Typography.timerInline, color: Colors.warn, alignSelf: 'flex-end', paddingBottom: 4 },
   helpTxt:     { ...Typography.bodySmall, color: Colors.textMuted, fontStyle: 'italic' },

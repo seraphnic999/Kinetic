@@ -9,6 +9,7 @@ import { Colors, Typography, Spacing, Radius, IconSize, Touch, Elevation, onAcce
 import { Icon } from '../components/Icon';
 import { Stepper } from '../components/Stepper';
 import { LoadTypeChoice } from '../components/LoadTypeChoice';
+import { ExerciseArt } from '../components/ExerciseArt';
 import { PickerModal } from '../components/PickerModal';
 import { EmptyState } from '../components/States';
 import { upsertSession, generateId } from '../utils/storage';
@@ -67,6 +68,9 @@ function RegularExerciseForm({ exercise, onChange }) {
               placeholderTextColor={Colors.textMuted}
             />
           )}
+          {/* The picture is the check on the pick: template names are chosen
+              once and then run for months. Tap to enlarge. */}
+          <ExerciseArt name={exercise.name} height={110} style={formStyles.art} />
         </View>
       ) : exercise.bodySection === 'Other' ? (
         <>
@@ -212,6 +216,7 @@ function IntervalsForm({ exercise, onChange }) {
 const formStyles = StyleSheet.create({
   container: { gap: Spacing.md },
   field: { gap: Spacing.xs },
+  art:   { marginTop: Spacing.xs },
   fieldLabel: { ...Typography.label, color: Colors.textMuted },
   selector: {
     backgroundColor: Colors.raised,
