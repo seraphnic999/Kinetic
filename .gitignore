@@ -28,3 +28,8 @@ releases/
 dump.txt
 .vercel
 .env*
+
+# Generated illustration originals: ~40 MB of lossless WebP, regenerable
+# from prompts.json and kept only so flatten.ps1 can be re-run (e.g. if the
+# card colour changes). The shipped JPEGs are what belong in the repo.
+scripts/exercise-art/_raw/
