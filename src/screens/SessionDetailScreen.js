@@ -14,10 +14,26 @@
  * taken back. The edit IS the whole operation.
  *
  * Scope is deliberately narrow: the numbers you can mis-enter — weight, reps,
- * sets completed — plus deleting the session. Not the timeline, which is
- * measured rather than typed and has no honest way to be edited, and not the
- * exercise list, because adding an exercise you did not do is a different and
- * more dangerous thing than fixing one you did.
+ * sets completed — plus deleting the session. Not the exercise list, because
+ * adding an exercise you did not do is a different and more dangerous thing
+ * than fixing one you did.
+ *
+ * ── Per-set editing, and the bug that made it necessary ────────────────────
+ * This screen used to edit the SUMMARY row only, and said so: the timeline was
+ * "measured rather than typed". Half of that is true — durations are measured
+ * — but the weights and reps in it are exactly as typed as the ones here, and
+ * `shapeSessions` prefers them wherever they account for the sets the row
+ * claims. So correcting `weight_kg` on a row whose sets the timeline knows did
+ * precisely nothing: the number on screen changed, every tonne and record
+ * carried on being computed from the untouched per-set events.
+ *
+ * So a row whose sets the timeline knows is now edited set by set, and that is
+ * the ONLY way it can be edited — the summary fields are written from the sets
+ * (`summaryOf`), never beside them, because the moment the two disagree
+ * analytics stops trusting the timeline and falls back to the flat average,
+ * undoing every other correction made here. A row the timeline cannot account
+ * for — anything logged before set events carried weights — keeps the old
+ * whole-exercise steppers, which for that row are the honest control.
  */
 import React, { useState, useCallback, useMemo } from 'react';
 import {
@@ -37,6 +53,8 @@ import { lbLabel } from '../utils/units';
 import { refreshExerciseHistory } from '../utils/exerciseHistory';
 import { shapeSessions, deriveSession, dayLabel, fmtDur, fmtTonnes,
          loadLabel, LOAD_TYPES } from '../utils/analytics';
+import { CompletedSets } from '../components/CompletedSets';
+import { listSets, patchSet, patchComboSub, removeSet, summaryOf } from '../utils/timelineEdit';
 
 const SELECT = `
   id, name, started_at, duration_secs, timeline,
@@ -57,6 +75,7 @@ export default function SessionDetailScreen({ navigation, route }) {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
   const [edits, setEdits]     = useState({});   // rowId -> { weight_kg, reps, sets_completed }
+  const [tl, setTl]           = useState(null); // the edited timeline, or null if untouched
   const [saving, setSaving]   = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -66,6 +85,7 @@ export default function SessionDetailScreen({ navigation, route }) {
         .from('workout_sessions').select(SELECT).eq('id', sessionId).single();
       if (error) throw error;
       setSession(shapeSessions([data])[0]);
+      setTl(null);
     } catch (e) {
       console.warn('[SessionDetail] load failed:', e?.message ?? e);
       setSession(null);
@@ -76,16 +96,39 @@ export default function SessionDetailScreen({ navigation, route }) {
 
   useFocusEffect(useCallback(() => { setLoading(true); load(); }, [load]));
 
+  /** The timeline as it stands, edits included. */
+  const workingTl = tl ?? session?.timeline ?? null;
+
+  /**
+   * The session re-derived from the edits, and the single source for both the
+   * rows below and the totals at the top.
+   *
+   * It has to go back through `shapeSessions` rather than being patched in
+   * place, because that is the function that decides whether the timeline is
+   * trusted for a given row. Running it on the edited copy is what makes the
+   * preview honest: if a correction would break that trust, you see the
+   * fallback number before you save it, not afterwards.
+   */
+  const shaped = useMemo(() => {
+    if (!session) return null;
+    return shapeSessions([{
+      ...session,
+      timeline: workingTl,
+      workout_exercises: (session.workout_exercises ?? []).map(e =>
+        edits[e.id] ? { ...e, ...edits[e.id] } : e),
+    }])[0];
+  }, [session, edits, workingTl]);
+
   /** Every lifting row, parents and combo children alike, in performed order. */
   const rows = useMemo(() => {
-    if (!session) return [];
+    if (!shaped) return [];
     const out = [];
-    for (const e of session.exercises ?? []) {
+    for (const e of shaped.exercises ?? []) {
       out.push({ ...e, depth: 0 });
-      for (const c of e.children ?? []) out.push({ ...c, depth: 1 });
+      for (const c of e.children ?? []) out.push({ ...c, depth: 1, parentName: e.exercise_name });
     }
     return out;
-  }, [session]);
+  }, [shaped]);
 
   const valueOf = (row, field) =>
     edits[row.id]?.[field] ?? (row[field] == null ? null : Number(row[field]));
@@ -93,23 +136,87 @@ export default function SessionDetailScreen({ navigation, route }) {
   const setValue = (row, field, v) =>
     setEdits(prev => ({ ...prev, [row.id]: { ...prev[row.id], [field]: v } }));
 
-  const dirty = Object.keys(edits).length > 0;
+  const dirty = Object.keys(edits).length > 0 || tl != null;
 
   // Derived live from the edited values, so the tonnage at the top moves as you
   // correct a weight — which is the confirmation that you fixed the right row.
-  const preview = useMemo(() => {
-    if (!session) return null;
-    const patched = {
-      ...session,
-      workout_exercises: (session.workout_exercises ?? []).map(e =>
-        edits[e.id] ? { ...e, ...edits[e.id] } : e),
-    };
-    return deriveSession(shapeSessions([patched])[0]);
-  }, [session, edits]);
+  const preview = useMemo(() => shaped ? deriveSession(shaped) : null, [shaped]);
+
+  // ─── Per-set correction ───────────────────────────────────────────────────
+
+  /**
+   * Which combo station a child row is, within its parent's rounds.
+   *
+   * A combo's sets live on the PARENT's events, with the stations in an array,
+   * so correcting a child means reaching into that array by index. The index
+   * is matched by name rather than by `perf_order` arithmetic, and only when
+   * the name appears exactly once among the stations — a combo that runs the
+   * same exercise twice would otherwise have both rows editing the first one.
+   */
+  const comboSubIndex = (row, parentSets) => {
+    const stations = parentSets[0]?.subExercises ?? [];
+    const hits = stations.filter(x => x?.name === row.exercise_name).length;
+    if (hits !== 1) return -1;
+    return stations.findIndex(x => x?.name === row.exercise_name);
+  };
+
+  /**
+   * The sets this row can be edited through, or null to fall back to the
+   * whole-exercise steppers.
+   *
+   * `row.sets` is attached by `shapeSessions` ONLY where the timeline accounts
+   * for exactly the sets the row claims — which is the same condition under
+   * which the volume maths reads it. So its presence is precisely the question
+   * "is the timeline what counts for this row", and the answer decides which
+   * editor is the honest one.
+   */
+  const setsFor = (row) => {
+    if (!row.sets?.length || !workingTl) return null;
+    if (row.depth > 0) {
+      const parentSets = listSets(workingTl, { exerciseName: row.parentName });
+      const idx = comboSubIndex(row, parentSets);
+      if (idx < 0 || !parentSets.length) return null;
+      // Present the station's own numbers, keeping the parent event's handle.
+      return parentSets.map(set => ({
+        ...set,
+        subIndex: idx,
+        subExercises: null,
+        weight: set.subExercises?.[idx]?.weight,
+        reps:   set.subExercises?.[idx]?.reps,
+      }));
+    }
+    const mine = listSets(workingTl, { exerciseName: row.exercise_name });
+    return mine.length ? mine : null;
+  };
+
+  /**
+   * Apply a timeline change and bring the row's summary columns with it.
+   *
+   * Never one without the other: `sets_completed` disagreeing with the events
+   * is exactly what makes `shapeSessions` stop believing them, so an edit that
+   * forgot this would silently revert every per-set correction on the row.
+   */
+  const applyTl = (row, nextTl) => {
+    setTl(nextTl);
+    const summarySets = row.depth > 0
+      ? listSets(nextTl, { exerciseName: row.parentName }).map(set => ({
+          weight: set.subExercises?.[row.subIndex ?? 0]?.weight,
+          reps:   set.subExercises?.[row.subIndex ?? 0]?.reps,
+        }))
+      : listSets(nextTl, { exerciseName: row.exercise_name });
+    setEdits(prev => ({ ...prev, [row.id]: { ...prev[row.id], ...summaryOf(summarySets) } }));
+  };
 
   const save = async () => {
     setSaving(true);
     try {
+      // The timeline first. If this fails, the summary rows are left alone and
+      // the session stays internally consistent rather than half-corrected.
+      if (tl) {
+        const { error } = await supabase
+          .from('workout_sessions').update({ timeline: tl }).eq('id', sessionId);
+        if (error) throw error;
+      }
       for (const [rowId, patch] of Object.entries(edits)) {
         const clean = {};
         for (const [k, v] of Object.entries(patch)) {
@@ -121,6 +228,7 @@ export default function SessionDetailScreen({ navigation, route }) {
         if (error) throw error;
       }
       setEdits({});
+      setTl(null);
       // The cached "last time" is now wrong for anything touched here.
       await refreshExerciseHistory();
       await load();
@@ -199,6 +307,7 @@ export default function SessionDetailScreen({ navigation, route }) {
         {rows.map(row => {
           const editable = isEditable(row);
           const w = valueOf(row, 'weight_kg');
+          const sets = editable ? setsFor(row) : null;
           return (
             <View key={row.id} style={[s.card, row.depth > 0 && s.childCard]}>
               <View style={s.cardHead}>
@@ -218,7 +327,25 @@ export default function SessionDetailScreen({ navigation, route }) {
                 </View>
               </View>
 
-              {editable ? (
+              {editable && sets ? (
+                /* The timeline is what counts for this row, so the sets ARE
+                   the row. Weight and reps are written from them on save
+                   (`summaryOf`) rather than offered as separate controls that
+                   could disagree with what is shown here. */
+                <CompletedSets
+                  sets={sets}
+                  onPatch={(at, patch) => applyTl(
+                    { ...row, subIndex: sets[0]?.subIndex },
+                    sets[0]?.subIndex != null
+                      ? patchComboSub(workingTl, at, sets[0].subIndex, patch)
+                      : patchSet(workingTl, at, patch))}
+                  onRemove={(at) => applyTl(
+                    { ...row, subIndex: sets[0]?.subIndex },
+                    removeSet(workingTl, at))}
+                  allowRemove={row.depth === 0}
+                  tone={row.depth > 0 ? Colors.ice : Colors.gold}
+                />
+              ) : editable ? (
                 <>
                   <View style={s.fieldRow}>
                     <View style={s.field}>
@@ -258,13 +385,15 @@ export default function SessionDetailScreen({ navigation, route }) {
 
         <Text style={s.note}>
           Correcting a weight recomputes every total and record that used it —
-          there is no separate copy to fix.
+          there is no separate copy to fix. Where the sets are listed, each one
+          is corrected on its own: a session of 60, 60, 70 stays three different
+          sets rather than becoming three of whatever you last typed.
         </Text>
       </ScrollView>
 
       {dirty ? (
         <View style={[s.footer, { paddingBottom: Math.max(insets.bottom, Spacing.md) }]}>
-          <TouchableOpacity style={s.discard} onPress={() => setEdits({})}
+          <TouchableOpacity style={s.discard} onPress={() => { setEdits({}); setTl(null); }}
                             activeOpacity={0.8} accessibilityRole="button">
             <Text style={s.discardTxt}>Discard</Text>
           </TouchableOpacity>

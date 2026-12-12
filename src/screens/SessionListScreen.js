@@ -26,7 +26,7 @@ import { Icon } from '../components/Icon';
 import { EmptyState, SkeletonList } from '../components/States';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { loadSessions, deleteSession, syncSessions } from '../utils/storage';
-import { peekPrefs } from '../utils/prefs';
+import { peekPrefs, getPrefs, setPref } from '../utils/prefs';
 import { supabase } from '../config/supabase';
 import { EXERCISE_TYPES } from '../data/exercises';
 import {
@@ -79,7 +79,11 @@ export default function SessionListScreen({ navigation }) {
   const [deleteTarget, setTarget] = useState(null);
   const [refreshing, setRefresh]  = useState(false);
   const [dialOpen, setDialOpen]   = useState(false);
+  const [pinnedId, setPinnedId]   = useState(peekPrefs().pinnedSessionId ?? null);
   const swipeRefs = useRef({});
+
+  /** The hero gets its own swipe handle; template ids can never collide with it. */
+  const HERO_KEY = '__hero__';
 
   /** Last run per template NAME — the only link between a template and its history. */
   const loadHistory = async () => {
@@ -111,6 +115,7 @@ export default function SessionListScreen({ navigation }) {
     loadSessions().then(v => { if (alive) setSessions(v); });
     syncSessions().then(v => { if (alive) setSessions(v); });
     loadHistory().then(v => { if (alive) setHistory(v); });
+    getPrefs().then(pr => { if (alive) setPinnedId(pr.pinnedSessionId ?? null); });
     return () => { alive = false; };
   }, []));
 
@@ -123,6 +128,10 @@ export default function SessionListScreen({ navigation }) {
 
   const confirmDelete = async () => {
     if (!deleteTarget) return;
+    // Release the pin with the template it named. The hero copes with a stale
+    // id on its own, but leaving one behind would silently claim the next
+    // template to reuse that id -- ids are generated, so it is not impossible.
+    if (pinnedId === deleteTarget.id) { setPinnedId(null); await setPref('pinnedSessionId', null); }
     await deleteSession(deleteTarget.id);
     setSessions(await loadSessions());
     setTarget(null);
@@ -130,6 +139,20 @@ export default function SessionListScreen({ navigation }) {
 
   const startSession  = (item) => navigation.navigate('Training', { session: item });
   const editSession   = (item) => navigation.navigate('SessionEditor', { session: item });
+
+  /**
+   * Pin a template to the hero, or release it back to the rotation.
+   *
+   * The rotation is a good default and a bad law: it names the session you
+   * have not done for longest, which is wrong the week you are deloading legs,
+   * or when a template exists for a gym you only visit on Thursdays. Pinning
+   * is how you say "no, this one", and it survives until you say otherwise.
+   */
+  const pinSession = async (id) => {
+    const next = pinnedId === id ? null : id;   // tapping the pinned one releases it
+    setPinnedId(next);
+    await setPref('pinnedSessionId', next);
+  };
 
   const startQuick = () => {
     setDialOpen(false);
@@ -156,9 +179,17 @@ export default function SessionListScreen({ navigation }) {
    */
   const nextUp = useMemo(() => {
     if (!sessions?.length) return null;
+    // A pin wins outright. A pin naming a template that no longer exists --
+    // deleted here, or pinned on another device -- falls through to the
+    // rotation rather than emptying the hero, so nothing has to tidy it up.
+    const pinned = pinnedId ? sessions.find(x => x.id === pinnedId) : null;
+    if (pinned) return pinned;
     const lastDay = (x) => history?.[x.name]?.dayKey ?? '';   // '' sorts first
     return [...sessions].sort((a, b) => lastDay(a).localeCompare(lastDay(b)))[0];
-  }, [sessions, history]);
+  }, [sessions, history, pinnedId]);
+
+  /** True only when the hero is there because it was pinned, not by rotation. */
+  const heroIsPinned = !!(pinnedId && nextUp?.id === pinnedId);
 
   const lastRunLine = (item) => {
     const h = history?.[item.name];
@@ -169,38 +200,59 @@ export default function SessionListScreen({ navigation }) {
     return `Last run ${bits.join(' · ')}`;
   };
 
+  // ─── Swipe actions ────────────────────────────────────────────────────────
+  /**
+   * Pin, edit and delete, behind a swipe so the row itself stays one big START.
+   *
+   * Built once and used by BOTH the rows and the hero. It used to belong to
+   * the row alone, which left the hero -- the card you look at every single
+   * time you open the app -- as a name and a START button with no way to edit
+   * it, delete it, or say it was the wrong suggestion. The session you see most
+   * was the one session you could not touch.
+   */
+  const swipeActions = (item, handle) => (progress) => {
+    const slide = progress.interpolate({
+      inputRange: [0, 1], outputRange: [240, 0], extrapolate: 'clamp',
+    });
+    const pinned = pinnedId === item.id;
+    const close  = () => swipeRefs.current[handle]?.close();
+    return (
+      <Animated.View style={[s.actions, { transform: [{ translateX: slide }] }]}>
+        <TouchableOpacity style={[s.action, s.actionPin]} activeOpacity={0.8}
+          onPress={() => { close(); pinSession(item.id); }}
+          accessibilityRole="button"
+          accessibilityLabel={pinned ? `Unpin ${item.name}` : `Pin ${item.name} as next up`}>
+          <Icon name={pinned ? 'refresh' : 'target'} size={IconSize.row}
+                color={pinned ? Colors.textMuted : Colors.gold} />
+          <Text style={[s.actionTxt, { color: pinned ? Colors.textMuted : Colors.gold }]}>
+            {pinned ? 'Auto' : 'Pin'}
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={[s.action, s.actionEdit]} activeOpacity={0.8}
+          onPress={() => { close(); editSession(item); }}
+          accessibilityRole="button" accessibilityLabel={`Edit ${item.name}`}>
+          <Icon name="edit" size={IconSize.row} color={Colors.text} />
+          <Text style={s.actionTxt}>Edit</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={[s.action, s.actionDelete]} activeOpacity={0.8}
+          onPress={() => { close(); setTarget({ id: item.id, name: item.name }); }}
+          accessibilityRole="button" accessibilityLabel={`Delete ${item.name}`}>
+          <Icon name="trash" size={IconSize.row} color={Colors.danger} />
+          <Text style={[s.actionTxt, { color: Colors.danger }]}>Delete</Text>
+        </TouchableOpacity>
+      </Animated.View>
+    );
+  };
+
   // ─── Rows ─────────────────────────────────────────────────────────────────
   const renderRow = ({ item }) => {
     const areas = getBodyAreas(item.exercises);
     const count = item.exercises?.length ?? 0;
 
-    // Edit and delete live behind a swipe so the row itself is one big START.
-    const actions = (progress) => {
-      const slide = progress.interpolate({
-        inputRange: [0, 1], outputRange: [160, 0], extrapolate: 'clamp',
-      });
-      return (
-        <Animated.View style={[s.actions, { transform: [{ translateX: slide }] }]}>
-          <TouchableOpacity style={[s.action, s.actionEdit]} activeOpacity={0.8}
-            onPress={() => { swipeRefs.current[item.id]?.close(); editSession(item); }}
-            accessibilityRole="button" accessibilityLabel={`Edit ${item.name}`}>
-            <Icon name="edit" size={IconSize.row} color={Colors.text} />
-            <Text style={s.actionTxt}>Edit</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={[s.action, s.actionDelete]} activeOpacity={0.8}
-            onPress={() => { swipeRefs.current[item.id]?.close(); setTarget({ id: item.id, name: item.name }); }}
-            accessibilityRole="button" accessibilityLabel={`Delete ${item.name}`}>
-            <Icon name="trash" size={IconSize.row} color={Colors.danger} />
-            <Text style={[s.actionTxt, { color: Colors.danger }]}>Delete</Text>
-          </TouchableOpacity>
-        </Animated.View>
-      );
-    };
-
     return (
       <Swipeable
         ref={r => { swipeRefs.current[item.id] = r; }}
-        renderRightActions={actions}
+        renderRightActions={swipeActions(item, item.id)}
         overshootRight={false}
         friction={1.6}
       >
@@ -229,18 +281,43 @@ export default function SessionListScreen({ navigation }) {
     const areas = getBodyAreas(nextUp.exercises);
     return (
       <>
-        <Text style={s.section}>Next up</Text>
-        <View style={s.hero}>
-          <Text style={s.heroName} numberOfLines={2}>{nextUp.name}</Text>
-          <AreaGlyphs areas={areas} size={IconSize.section} tint={Colors.text} max={6} />
-          <Text style={s.heroMeta}>{lastRunLine(nextUp)}</Text>
-          <TouchableOpacity style={s.heroStart} onPress={() => startSession(nextUp)}
-                            activeOpacity={0.85} accessibilityRole="button"
-                            accessibilityLabel={`Start ${nextUp.name}`}>
-            <Icon name="play" size={IconSize.tab} color={onAccent} />
-            <Text style={s.heroStartTxt}>START</Text>
+        <View style={s.heroLabelRow}>
+          <Text style={s.section}>{heroIsPinned ? 'Pinned' : 'Next up'}</Text>
+          {/* The hero is a suggestion until you say otherwise. One tap makes it
+              a decision; tapping again hands it back to the rotation. */}
+          <TouchableOpacity onPress={() => pinSession(nextUp.id)} hitSlop={12}
+            accessibilityRole="button"
+            accessibilityLabel={heroIsPinned
+              ? `${nextUp.name} is pinned. Tap to return to the automatic rotation.`
+              : `Pin ${nextUp.name} as next up`}>
+            <View style={s.heroPinBtn}>
+              <Icon name={heroIsPinned ? 'refresh' : 'target'} size={IconSize.meta}
+                    color={heroIsPinned ? Colors.gold : Colors.textFaint} />
+              <Text style={[s.heroPinTxt, heroIsPinned && { color: Colors.gold }]}>
+                {heroIsPinned ? 'AUTO' : 'PIN'}
+              </Text>
+            </View>
           </TouchableOpacity>
         </View>
+        <Swipeable
+          ref={r => { swipeRefs.current[HERO_KEY] = r; }}
+          renderRightActions={swipeActions(nextUp, HERO_KEY)}
+          overshootRight={false}
+          friction={1.6}
+          containerStyle={s.heroSwipe}
+        >
+          <View style={s.hero}>
+            <Text style={s.heroName} numberOfLines={2}>{nextUp.name}</Text>
+            <AreaGlyphs areas={areas} size={IconSize.section} tint={Colors.text} max={6} />
+            <Text style={s.heroMeta}>{lastRunLine(nextUp)}</Text>
+            <TouchableOpacity style={s.heroStart} onPress={() => startSession(nextUp)}
+                              activeOpacity={0.85} accessibilityRole="button"
+                              accessibilityLabel={`Start ${nextUp.name}`}>
+              <Icon name="play" size={IconSize.tab} color={onAccent} />
+              <Text style={s.heroStartTxt}>START</Text>
+            </TouchableOpacity>
+          </View>
+        </Swipeable>
         {sessions.length > 1 ? <Text style={s.section}>Your sessions</Text> : null}
       </>
     );
@@ -373,6 +450,15 @@ const s = StyleSheet.create({
     borderWidth: 1, borderColor: Colors.line,
     padding: Spacing.lg, gap: Spacing.md,
   },
+  heroLabelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  heroPinBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: Spacing.xs,
+    marginTop: Spacing.md, marginBottom: Spacing.xs,
+  },
+  heroPinTxt: { ...Typography.label, color: Colors.textFaint },
+  // The hero's own corners are xl; the swipe tray behind it has to be clipped
+  // to the same radius or the actions square off the card's right-hand edge.
+  heroSwipe: { borderRadius: Radius.xl, overflow: 'hidden' },
   heroName:  { ...Typography.h1, color: Colors.text },
   heroMeta:  { ...Typography.bodySmall, color: Colors.textMuted },
   heroStart: {
@@ -398,8 +484,9 @@ const s = StyleSheet.create({
 
   actions: { flexDirection: 'row', alignItems: 'stretch' },
   action:  { width: 80, alignItems: 'center', justifyContent: 'center', gap: Spacing.xs },
-  actionEdit:   { backgroundColor: Colors.raised, borderTopLeftRadius: Radius.lg,
+  actionPin:    { backgroundColor: Colors.raised, borderTopLeftRadius: Radius.lg,
                   borderBottomLeftRadius: Radius.lg },
+  actionEdit:   { backgroundColor: Colors.raised },
   actionDelete: { backgroundColor: Colors.surface, borderWidth: 1, borderColor: Colors.danger,
                   borderTopRightRadius: Radius.lg, borderBottomRightRadius: Radius.lg },
   actionTxt: { ...Typography.caption, color: Colors.text },

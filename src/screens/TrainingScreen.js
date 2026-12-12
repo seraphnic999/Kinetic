@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, useReducer } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput,
   Alert, StatusBar, FlatList, useWindowDimensions, Animated,
@@ -16,6 +16,8 @@ import { LoadTypeChoice } from '../components/LoadTypeChoice';
 import { RestHero } from '../components/RestHero';
 import { EmptyState } from '../components/States';
 import { ExerciseArt } from '../components/ExerciseArt';
+import { CompletedSets } from '../components/CompletedSets';
+import { listSets, patchSet, patchComboSub, removeSet, removeExercise } from '../utils/timelineEdit';
 import { formatTime } from '../utils/time';
 import { lbLabel } from '../utils/units';
 import { lastFor, getExerciseHistory, peekExerciseHistory } from '../utils/exerciseHistory';
@@ -262,7 +264,7 @@ function LastTime({ exerciseName, targetReps, currentKg, onTake, loadType = null
 // Sheet BODY only. The header (name, body part, close chevron) belongs to the
 // Sheet, and the action lives in a fixed footer bar — see `renderSheetFooter`.
 // Nothing here scrolls out of reach of the thumb.
-function RegularDetail({ exercise, state, onUpdate }) {
+function RegularDetail({ exercise, state, onUpdate, sets, onPatchSet, onRemoveSet }) {
   const done  = state.setsCompleted ?? 0;
   const total = done + (state.setsLeft ?? 0);
 
@@ -283,6 +285,12 @@ function RegularDetail({ exercise, state, onUpdate }) {
                 currentKg={state.weight}
                 loadType={state.loadType}
                 onTake={v => onUpdate({ weight: v })} />
+
+      {/* What was already lifted, and the way to correct it. ABOVE the fields
+          below, which are about the NEXT set -- the two are different
+          questions and stacking them the other way invites answering the
+          wrong one. */}
+      <CompletedSets sets={sets} onPatch={onPatchSet} onRemove={onRemoveSet} />
 
       <LoadTypeChoice value={state.loadType} barKg={state.barKg}
                       onChange={(loadType, barKg) => onUpdate({ loadType, barKg })} />
@@ -307,7 +315,7 @@ function RegularDetail({ exercise, state, onUpdate }) {
 // rather than the full plate-math field — five of those would be three screens
 // of scrolling. The step is still 2.5 kg, and each weight still carries its
 // pound shadow, because the reason for the shadow does not change with layout.
-function ComboDetail({ exercise, state, onUpdate }) {
+function ComboDetail({ exercise, state, onUpdate, sets, onPatchSet, onRemoveSet }) {
   const done  = state.setsCompleted ?? 0;
   const total = done + (state.setsLeft ?? 0);
   const subs  = exercise.subExercises ?? [];
@@ -341,6 +349,10 @@ function ComboDetail({ exercise, state, onUpdate }) {
           {done} of {total} {total === 1 ? 'round' : 'rounds'}
         </Text>
       </View>
+
+      {/* Rounds already done, each station editable within the round. */}
+      <CompletedSets sets={sets} onPatch={onPatchSet} onRemove={onRemoveSet}
+                     tone={Colors.ice} />
 
       <View style={{ gap: Spacing.sm }}>
         <Text style={d.adjustLabel}>{subs.length} STATIONS PER ROUND</Text>
@@ -1007,6 +1019,8 @@ export default function TrainingScreen({ navigation, route }) {
   const sessionNameRef  = useRef(resume?.sessionName ?? sessionParam?.name ?? `Quick Training — ${new Date().toLocaleDateString('en',{month:'short',day:'numeric'})}`);
   const [adHocExercises, setAdHocExercises] = useState(resume?.adHocExercises ?? sessionParam?.exercises ?? []);
   const [showQuickAdd,   setShowQuickAdd]   = useState(false);
+  /** Exercise id awaiting the "remove from today" confirmation. */
+  const [removeTarget,   setRemoveTarget]   = useState(null);
 
   // Exercises added after the session started. A planned session could not
   // gain one, so a busy squat rack meant going off-plan with no way to record
@@ -1015,13 +1029,31 @@ export default function TrainingScreen({ navigation, route }) {
   // today, never the saved session.
   const [addedExercises, setAddedExercises] = useState(resume?.addedExercises ?? []);
 
+  /**
+   * Exercises dropped from TODAY — by id, never from the saved template.
+   *
+   * Quick Add only ever appended, so an exercise added by a mis-tap was stuck
+   * in the session for the rest of it, and went to Supabase as something you
+   * had supposedly trained. Dropping a planned exercise matters for the same
+   * reason in reverse: the rack was busy, you did not do it, and a row saying
+   * "pending" is not the same statement as not having been there at all.
+   *
+   * A set of ids rather than a filtered list, so removing an exercise cannot
+   * disturb the order of the ones around it.
+   */
+  const [removedIds, setRemovedIds] = useState(() => new Set(resume?.removedIds ?? []));
+
   // Computed session view — reactive in both modes now.
-  const session = adHoc
+  const sessionBase = adHoc
     ? { id: sessionIdRef.current, name: sessionNameRef.current,
         exercises: adHocExercises, restTimerSecs: sessionParam?.restTimerSecs ?? 60 }
     : sessionParam
       ? { ...sessionParam, exercises: withAdded(sessionParam.exercises, addedExercises) }
       : sessionParam;
+
+  const session = sessionBase && removedIds.size
+    ? { ...sessionBase, exercises: (sessionBase.exercises ?? []).filter(e => !removedIds.has(e.id)) }
+    : sessionBase;
 
   // A rest that had already run out while the app was gone is simply over. It
   // comes back finished rather than beeping minutes late for a set that was
@@ -1032,6 +1064,11 @@ export default function TrainingScreen({ navigation, route }) {
 
   // ── Timeline ─────────────────────────────────────────────────────────────
   const timelineRef = useRef(resume?.timeline ?? [{ t: 0, action: 'session_start' }]);
+  // The timeline lives in a ref because `addEvent` is called from timers and
+  // must not re-render the screen mid-set. Correcting a logged set DOES have
+  // to show up, so edits bump this counter -- which also re-runs `snapshot`,
+  // so a correction survives the process being killed like everything else.
+  const [tlRev, bumpTimeline] = useReducer(x => x + 1, 0);
   const startTimeRef = useRef(null); // set once on mount, used by addEvent
   const addEvent = useCallback((action, details = {}) => {
     if (!startTimeRef.current) return;
@@ -1361,6 +1398,7 @@ export default function TrainingScreen({ navigation, route }) {
     sessionName: sessionNameRef.current,
     adHocExercises,
     addedExercises,
+    removedIds:  [...removedIds],   // a Set does not survive JSON
     startTime:   startTime.getTime(),
     timeline:    timelineRef.current,
     exStates,
@@ -1376,8 +1414,10 @@ export default function TrainingScreen({ navigation, route }) {
       intervalsPhase: cardioEx && exStates[cardioEx.id]?.isRunning ? intervalsPhaseEndRef.current : null,
       cardioLength:   cardioEx && exStates[cardioEx.id]?.isRunning ? cardioLengthEndRef.current   : null,
     },
-  }), [sessionParam, adHoc, adHocExercises, addedExercises, startTime,
-       exStates, perfOrder, selectedId, restActive, warmupEx, cardioEx]);
+  }), [sessionParam, adHoc, adHocExercises, addedExercises, removedIds, startTime,
+       // tlRev is not read in the body -- timelineRef.current is. It is a
+       // dependency so that correcting a set re-runs this and persists it.
+       tlRev, exStates, perfOrder, selectedId, restActive, warmupEx, cardioEx]);
 
   const snapshotRef = useRef(snapshot);
   useEffect(() => { snapshotRef.current = snapshot; }, [snapshot]);
@@ -1610,12 +1650,87 @@ export default function TrainingScreen({ navigation, route }) {
     const ex = (session?.exercises ?? []).find(e => e.id === id);
     const st = exStatesRef.current[id];
     addEvent('set_start', {
+      // The id is what makes a set editable afterwards: two exercises in one
+      // session can share a name, and a name alone cannot say which one you
+      // meant to correct. See utils/timelineEdit.js.
+      exerciseId:   id,
       exerciseName: getExerciseName(ex),
       bodySection:  ex?.bodySection ?? null,
       setNumber:    (st?.setsCompleted ?? 0) + 1,
     });
     setExStates(prev => ({ ...prev, [id]: { ...prev[id], setStartedAt: Date.now() } }));
   }, [session, addEvent, stopRest]);
+
+  // ─── Fixing what was already logged ───────────────────────────────────────
+  // A set's record is in the timeline, not in exStates: exStates.weight is
+  // "what I am lifting NEXT", the timeline is "what I lifted on set two".
+  // Correcting the former never touched the latter, which is how a session of
+  // 60/60/70 ended up stored as three sets of 70.
+
+  /**
+   * The completed sets of whatever the sheet is showing, in order.
+   *
+   * Looked up from `session` rather than the `selectedEx` binding further down
+   * the file, which does not exist yet at this point -- and a name is only the
+   * fallback anyway: the id is what makes the match exact.
+   */
+  const selectedSets = useMemo(() => {
+    if (!selectedId) return [];
+    const ex = (session?.exercises ?? []).find(e => e.id === selectedId);
+    return listSets(timelineRef.current,
+      { exerciseId: selectedId, exerciseName: getExerciseName(ex) });
+  }, [selectedId, session, tlRev]);
+
+  const patchLoggedSet = useCallback((at, patch, subIndex) => {
+    timelineRef.current = subIndex == null
+      ? patchSet(timelineRef.current, at, patch)
+      : patchComboSub(timelineRef.current, at, subIndex, patch);
+    bumpTimeline();
+  }, []);
+
+  /**
+   * Unlog a set. The counters have to move with it, or the exercise claims a
+   * set the timeline cannot account for -- and analytics then distrusts the
+   * per-set records for that exercise entirely and falls back to the flat
+   * average, quietly undoing every other correction made here.
+   */
+  const removeLoggedSet = useCallback((at) => {
+    const ev = timelineRef.current[at];
+    const id = ev?.exerciseId;
+    timelineRef.current = removeSet(timelineRef.current, at);
+    bumpTimeline();
+    if (!id) return;
+    setExStates(prev => {
+      const st = prev[id];
+      if (!st) return prev;
+      const setsCompleted = Math.max(0, (st.setsCompleted ?? 0) - 1);
+      return { ...prev, [id]: {
+        ...st,
+        setsCompleted,
+        setsLeft: (st.setsLeft ?? 0) + 1,
+        // A set just came back, so this exercise cannot be complete.
+        status: setsCompleted > 0 ? 'partial' : 'pending',
+      } };
+    });
+  }, []);
+
+  /**
+   * Drop an exercise from today. The template, if there is one, is untouched.
+   *
+   * Its logged events go with it. Leaving them would keep feeding
+   * `deriveTimeline`'s time-under-load for ever, from an exercise with no row
+   * on the session to explain where the minutes came from.
+   */
+  const removeExerciseToday = useCallback((id) => {
+    const ex = (session?.exercises ?? []).find(e => e.id === id);
+    timelineRef.current = removeExercise(timelineRef.current,
+      { exerciseId: id, exerciseName: getExerciseName(ex) });
+    bumpTimeline();
+    setSelectedId(null);
+    setRemovedIds(prev => { const next = new Set(prev); next.add(id); return next; });
+    setAdHocExercises(prev => prev.filter(e => e.id !== id));
+    setAddedExercises(prev => prev.filter(e => e.id !== id));
+  }, [session]);
 
   const handleSetDone = useCallback((id) => {
     setExStates(prev => {
@@ -1647,6 +1762,7 @@ export default function TrainingScreen({ navigation, route }) {
         : { weight: st.weight, reps: st.reps };
 
       addEvent('set_done', {
+        exerciseId:   id,
         exerciseName: getExerciseName(ex),
         bodySection:  ex?.bodySection ?? null,
         setNumber:    setsCompleted,
@@ -1774,6 +1890,15 @@ function ComboParts({ exercise, tint, max = 4 }) {
   const exercises     = session?.exercises ?? [];
   const selectedEx    = selectedId ? exercises.find(e => e.id === selectedId) : null;
   const selectedState = selectedId ? exStates[selectedId] : null;
+
+  // For the removal confirmation: the dialog has to be able to say how much
+  // logged work is about to go, and it outlives the sheet that opened it.
+  const removeTargetEx = removeTarget ? exercises.find(e => e.id === removeTarget) : null;
+  const removeTargetName = removeTargetEx ? getExerciseName(removeTargetEx) : null;
+  const removeTargetSetCount = removeTarget
+    ? listSets(timelineRef.current,
+        { exerciseId: removeTarget, exerciseName: removeTargetName }).length
+    : 0;
 
   const patch = (props) =>
     setExStates(prev => ({ ...prev, [selectedId]: { ...prev[selectedId], ...props } }));
@@ -1947,10 +2072,12 @@ function ComboParts({ exercise, tint, max = 4 }) {
           {selectedEx && selectedState && (
             <>
               {selectedEx.type === EXERCISE_TYPES.REGULAR && (
-                <RegularDetail exercise={selectedEx} state={selectedState} onUpdate={patch} />
+                <RegularDetail exercise={selectedEx} state={selectedState} onUpdate={patch}
+                  sets={selectedSets} onPatchSet={patchLoggedSet} onRemoveSet={removeLoggedSet} />
               )}
               {selectedEx.type === EXERCISE_TYPES.COMBO && (
-                <ComboDetail exercise={selectedEx} state={selectedState} onUpdate={patch} />
+                <ComboDetail exercise={selectedEx} state={selectedState} onUpdate={patch}
+                  sets={selectedSets} onPatchSet={patchLoggedSet} onRemoveSet={removeLoggedSet} />
               )}
               {selectedEx.type === EXERCISE_TYPES.WARMUP && (
                 <WarmupDetail exercise={selectedEx} state={selectedState}
@@ -1980,6 +2107,17 @@ function ComboParts({ exercise, tint, max = 4 }) {
                   onUpdateSpeed={v => patch({ speedKmh: Math.max(0, v) })}
                   onUpdateIncline={v => patch({ inclinePct: Math.max(0, v) })} />
               )}
+
+              {/* Remove from today. Last in the sheet and behind a confirm,
+                  because it is the one control here you cannot undo by
+                  nudging something back. The saved template never changes. */}
+              <TouchableOpacity style={styles.removeEx} activeOpacity={0.8}
+                onPress={() => setRemoveTarget(selectedId)}
+                accessibilityRole="button"
+                accessibilityLabel={`Remove ${getExerciseName(selectedEx)} from this session`}>
+                <Icon name="trash" size={IconSize.meta} color={Colors.danger} />
+                <Text style={styles.removeExTxt}>Remove from this session</Text>
+              </TouchableOpacity>
             </>
           )}
         </ScrollView>
@@ -1995,6 +2133,21 @@ function ComboParts({ exercise, tint, max = 4 }) {
         actions={[
           { label: 'Discard',    tone: 'danger',  onPress: () => { setShowEndConfirm(false); doEndSession(false); } },
           { label: 'Save & end', tone: 'primary', onPress: () => { setShowEndConfirm(false); doEndSession(true); } },
+        ]}
+      />
+
+      {/* ── Remove an exercise from today ──────────────────────────── */}
+      <ConfirmDialog
+        visible={!!removeTarget}
+        onDismiss={() => setRemoveTarget(null)}
+        title={removeTargetName ? `Remove ${removeTargetName}?` : 'Remove exercise?'}
+        message={removeTargetSetCount > 0
+          ? `${removeTargetSetCount} logged ${removeTargetSetCount === 1 ? 'set goes' : 'sets go'} with it, and will not count towards this session's volume. The saved session is not changed.`
+          : 'It leaves this session only. The saved session is not changed.'}
+        dismissLabel="Keep it"
+        actions={[
+          { label: 'Remove', tone: 'danger',
+            onPress: () => { const id = removeTarget; setRemoveTarget(null); removeExerciseToday(id); } },
         ]}
       />
 
@@ -2062,6 +2215,13 @@ const styles = StyleSheet.create({
   setBarTxt:  { ...Typography.h2, color: onAccent, letterSpacing: 0.5 },
   setBarSub:  { ...Typography.caption, color: onAccent, opacity: 0.8 },
   setBarDone: { backgroundColor: Colors.base, borderTopWidth: 1, borderTopColor: Colors.goldDim },
+
+  removeEx: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+    gap: Spacing.xs, height: Touch.min, marginTop: Spacing.lg,
+    borderRadius: Radius.md, borderWidth: 1, borderColor: Colors.danger + '55',
+  },
+  removeExTxt: { ...Typography.bodySmall, color: Colors.danger },
 
   quickAddFab: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center',

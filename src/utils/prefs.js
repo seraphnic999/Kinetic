@@ -26,6 +26,16 @@ export const DEFAULTS = {
    * typing or accepting a weight you did not lift.
    */
   weightStepKg: 1,
+  /**
+   * Template id pinned to the "Next up" hero, or null for the automatic
+   * rotation (the session untrained for longest).
+   *
+   * Device-local like everything else here: which session is next is a fact
+   * about the gym you are walking into this evening, not about the account.
+   * A stale id -- the template was deleted, or belongs to another device --
+   * is simply ignored by the hero, so nothing has to clean it up.
+   */
+  pinnedSessionId: null,
 };
 
 /** The increments the weight field offers. 1 first — it is the common case. */
