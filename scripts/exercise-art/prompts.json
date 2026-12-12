@@ -1,0 +1,348 @@
+{
+  "_readme": [
+    "Prompt table for the exercise illustrations in src/data/exercises.js.",
+    "",
+    "Every illustration is the SAME anatomical ecorche figure in a two-panel",
+    "start/end diagram on a transparent background, so the set reads as one",
+    "system and sits directly on Kinetic's dark surfaces with no white card.",
+    "",
+    "Consistency is held by two things: the shared `style` preamble below, and",
+    "a style REFERENCE IMAGE passed on every generation (`reference_job`).",
+    "Prompt text alone drifts - build, shorts and equipment colour wander",
+    "between exercises. The reference pins them.",
+    "",
+    "`muscle` is what gets the red highlight: the exercise's prime mover, not",
+    "every muscle involved. One clear target reads at thumbnail size; three",
+    "tinted groups read as noise.",
+    "",
+    "Regenerate one exercise by name, or the lot, with build.py."
+  ],
+
+  "reference_job": "a43ef88e-cd9f-43d1-b542-b178cbf22e8e",
+
+  "model": {
+    "model": "auto",
+    "aspect_ratio": "16:9",
+    "background": "transparent",
+    "output_format": "webp",
+    "quality": "high"
+  },
+
+  "style": "Use the attached image as the strict style and character reference: the SAME anatomical ecorche male figure, identical body build, identical pale off-white and light grey musculature with visible fibre striations, identical medium slate grey shorts, identical bright brushed steel equipment, identical rendering and even studio lighting.\n\nGenerate a new medical anatomy exercise illustration of the {NAME}, showing that same figure TWICE side by side, fully transparent background, no backdrop, no floor, no shadow, no divider line, no text, no labels, no arrows, no logos, no watermark.\n\nLEFT PANEL, start position: {START}\n\nRIGHT PANEL, end position: {END}\n\n{GEAR}\n\nThe {MUSCLE} are highlighted in vivid anatomical red-orange in both panels, distinctly coloured against the pale grey of every other muscle. Every other muscle stays pale grey.\n\n{VIEW} Whole figure and whole apparatus visible in both panels, crisp edges, textbook medical illustration quality.",
+
+  "views": {
+    "front": "Front view, both panels square to the viewer.",
+    "side": "Side view, so the movement is readable in profile.",
+    "threequarter": "Front three-quarter view.",
+    "rear": "Rear view, from behind the figure."
+  },
+
+  "exercises": {
+    "Bench Press": {
+      "slug": "bench-press", "muscle": "PECTORAL muscles of the chest", "view": "side",
+      "start": "lying on his back on a flat bench, feet planted on the floor either side, holding a barbell at chest level with a wide overhand grip, elbows bent out to the sides.",
+      "end": "on the same bench, arms fully extended straight up, pressing the barbell above his chest.",
+      "gear": "The bench is a simple mid-grey padded flat bench on a light steel frame. The barbell is bright brushed steel with round stacked plates on each end."
+    },
+    "Incline Bench Press": {
+      "slug": "incline-bench-press", "muscle": "UPPER PECTORAL muscles of the chest", "view": "side",
+      "start": "lying back on a bench inclined about 45 degrees, feet on the floor, holding a barbell at upper chest level with a wide overhand grip, elbows bent.",
+      "end": "on the same inclined bench, arms fully extended, pressing the barbell up and slightly back above his upper chest.",
+      "gear": "The bench is a mid-grey padded bench set at a 45 degree incline on a light steel frame. The barbell is bright brushed steel with round stacked plates."
+    },
+    "Decline Bench Press": {
+      "slug": "decline-bench-press", "muscle": "LOWER PECTORAL muscles of the chest", "view": "side",
+      "start": "lying back on a bench declined head-down about 30 degrees with his ankles hooked under the pads, holding a barbell at lower chest level, elbows bent out.",
+      "end": "on the same declined bench, arms fully extended, pressing the barbell straight up above his lower chest.",
+      "gear": "The bench is a mid-grey padded decline bench with ankle rollers on a light steel frame. The barbell is bright brushed steel with round stacked plates."
+    },
+    "Dumbbell Fly": {
+      "slug": "dumbbell-fly", "muscle": "PECTORAL muscles of the chest", "view": "side",
+      "start": "lying on his back on a flat bench, arms opened wide out to both sides at bench level, elbows slightly bent, a brushed steel dumbbell in each hand, palms facing up.",
+      "end": "on the same bench, arms brought together straight above his chest in a wide arc, dumbbells almost touching, elbows still slightly bent.",
+      "gear": "The bench is a mid-grey padded flat bench on a light steel frame. The dumbbells are bright brushed steel with round stacked plates."
+    },
+    "Cable Fly": {
+      "slug": "cable-fly", "muscle": "PECTORAL muscles of the chest", "view": "front",
+      "start": "standing upright between two tall cable towers, one foot forward, arms opened wide out to both sides at shoulder height, elbows slightly bent, gripping a cable handle in each hand.",
+      "end": "same stance, arms swept forward and together in front of his chest, hands almost meeting, elbows still slightly bent.",
+      "gear": "Two light steel cable towers, one each side, with thin cables running to small steel handles."
+    },
+    "Push-Ups": {
+      "slug": "push-ups", "muscle": "PECTORAL muscles of the chest", "view": "side",
+      "start": "in a high plank on the floor, body in one straight line from head to heels, arms fully extended, hands under his shoulders.",
+      "end": "same straight body line, elbows bent out to about 90 degrees, chest lowered close to the floor.",
+      "gear": "No equipment at all, bare hands and feet on the ground."
+    },
+    "Chest Dips": {
+      "slug": "chest-dips", "muscle": "LOWER PECTORAL muscles of the chest", "view": "side",
+      "start": "supported on two parallel bars, arms fully extended, torso leaning forward, knees bent and ankles crossed behind him.",
+      "end": "on the same bars, elbows bent and flared, body lowered until his shoulders are below his elbows, torso still leaning forward.",
+      "gear": "Two parallel brushed steel dip bars on a light steel stand."
+    },
+
+    "Deadlift": {
+      "slug": "deadlift", "muscle": "ERECTOR SPINAE muscles of the lower back and the GLUTES", "view": "side",
+      "start": "in a hinged squat over a loaded barbell on the floor, shins against the bar, back flat, arms straight, overhand grip just outside his knees.",
+      "end": "standing fully upright, hips and knees locked out, shoulders back, holding the barbell at arm's length against his thighs.",
+      "gear": "A bright brushed steel barbell with large round stacked plates resting on the floor."
+    },
+    "Pull-Ups": {
+      "slug": "pull-ups", "muscle": "LATISSIMUS DORSI muscles of the back", "view": "rear",
+      "start": "hanging at full stretch from a horizontal bar, wide overhand grip, arms fully extended, legs straight with ankles crossed.",
+      "end": "pulled up on the same bar until his chin is above it, elbows driven down and back, shoulder blades squeezed together.",
+      "gear": "A single horizontal brushed steel pull-up bar at the top of the frame."
+    },
+    "Lat Pulldown": {
+      "slug": "lat-pulldown", "muscle": "LATISSIMUS DORSI muscles of the back", "view": "rear",
+      "start": "seated at a pulldown station with his thighs under the pads, arms fully extended overhead, wide overhand grip on a long bar.",
+      "end": "seated in the same place, the bar pulled down to the top of his chest, elbows driven down to his sides, chest lifted.",
+      "gear": "A light steel lat pulldown machine with a tall frame, a thigh pad and a long brushed steel bar on a cable."
+    },
+    "Seated Cable Row": {
+      "slug": "seated-cable-row", "muscle": "MIDDLE BACK muscles, the RHOMBOIDS and the LATISSIMUS DORSI", "view": "side",
+      "start": "seated on a low bench with knees slightly bent and feet on the footplate, torso upright, arms reaching forward at full stretch gripping a short V handle.",
+      "end": "seated upright in the same place, the handle pulled in to his abdomen, elbows driven straight back close to his ribs, shoulder blades squeezed.",
+      "gear": "A low cable row station: a light steel rail, a footplate and a small steel V handle on a cable."
+    },
+    "Bent-Over Row": {
+      "slug": "bent-over-row", "muscle": "MIDDLE BACK muscles and the LATISSIMUS DORSI", "view": "side",
+      "start": "standing hinged forward at the hips about 45 degrees, knees soft, back flat, arms hanging straight down holding a barbell with an overhand grip.",
+      "end": "in the same hinged position, the barbell pulled up to his lower ribs, elbows driven back past his torso.",
+      "gear": "A bright brushed steel barbell with round stacked plates on each end."
+    },
+    "T-Bar Row": {
+      "slug": "t-bar-row", "muscle": "MIDDLE BACK muscles and the LATISSIMUS DORSI", "view": "side",
+      "start": "straddling a T-bar row machine, hinged forward at the hips with a flat back, chest near the pad, arms hanging straight down gripping the V handle.",
+      "end": "in the same hinged position, the loaded end pulled up to his chest, elbows driven back and up.",
+      "gear": "A T-bar row machine: one end of a steel bar anchored at floor level, round plates loaded on the free end, and a steel V handle."
+    },
+    "Single-Arm Dumbbell Row": {
+      "slug": "single-arm-dumbbell-row", "muscle": "LATISSIMUS DORSI muscle of the working side of the back", "view": "side",
+      "start": "with his left knee and left hand on a flat bench, back flat and parallel to the floor, right arm hanging straight down holding a dumbbell.",
+      "end": "in the same braced position, the right dumbbell pulled up to his ribs, right elbow driven straight back above his torso.",
+      "gear": "A mid-grey padded flat bench on a light steel frame and one bright brushed steel dumbbell."
+    },
+    "Face Pull": {
+      "slug": "face-pull", "muscle": "REAR DELTOID muscles of the shoulders", "view": "front",
+      "start": "standing facing a high cable pulley, arms extended forward at head height, gripping a rope attachment with both hands.",
+      "end": "same stance, the rope pulled to his face, hands apart either side of his head, elbows high and flared out wide.",
+      "gear": "A tall light steel cable tower with a high pulley and a pale rope attachment."
+    },
+    "Dumbbell Pullover": {
+      "slug": "dumbbell-pullover", "muscle": "LATISSIMUS DORSI muscles of the back", "view": "side",
+      "start": "lying on his back across a flat bench, feet on the floor, both hands cupping one dumbbell held back behind his head at full stretch, arms nearly straight.",
+      "end": "on the same bench, the dumbbell swept over in an arc to directly above his chest, arms nearly straight.",
+      "gear": "A mid-grey padded flat bench and one bright brushed steel dumbbell held in both hands."
+    },
+
+    "Overhead Press": {
+      "slug": "overhead-press", "muscle": "DELTOID muscles of both shoulders", "view": "front",
+      "start": "standing upright, feet hip-width apart, holding a barbell racked at the front of his shoulders, elbows forward and bent.",
+      "end": "standing in the same place, arms fully extended, pressing the barbell straight overhead and locked out above his head.",
+      "gear": "A bright brushed steel barbell with round stacked plates on each end."
+    },
+    "Dumbbell Shoulder Press": {
+      "slug": "dumbbell-shoulder-press", "muscle": "DELTOID muscles of both shoulders", "view": "front",
+      "start": "seated upright on a bench with a vertical back pad, a dumbbell in each hand held at ear height, elbows bent out to the sides, palms forward.",
+      "end": "seated in the same place, both arms fully extended, pressing the dumbbells together above his head.",
+      "gear": "A mid-grey padded bench with an upright back pad and two bright brushed steel dumbbells."
+    },
+    "Lateral Raise": {
+      "slug": "lateral-raise", "muscle": "DELTOID muscles of both shoulders", "view": "front",
+      "start": "standing upright, feet hip-width apart, arms hanging straight down at his sides, a dumbbell in each hand, palms facing his thighs.",
+      "end": "standing in the same place, arms raised straight out to both sides to shoulder height in a wide T, elbows very slightly bent, palms facing down.",
+      "gear": "Two bright brushed steel dumbbells with round stacked plates."
+    },
+    "Front Raise": {
+      "slug": "front-raise", "muscle": "FRONT DELTOID muscles of both shoulders", "view": "front",
+      "start": "standing upright, arms hanging straight down in front of his thighs, a dumbbell in each hand, palms facing back.",
+      "end": "standing in the same place, both arms raised straight out in front of him to shoulder height, palms facing down.",
+      "gear": "Two bright brushed steel dumbbells with round stacked plates."
+    },
+    "Rear Delt Fly": {
+      "slug": "rear-delt-fly", "muscle": "REAR DELTOID muscles of both shoulders", "view": "side",
+      "start": "standing hinged forward at the hips with a flat back, chest down, arms hanging straight below his chest, a dumbbell in each hand, palms facing each other.",
+      "end": "in the same hinged position, both arms opened wide out to the sides to shoulder level, elbows slightly bent, shoulder blades squeezed.",
+      "gear": "Two bright brushed steel dumbbells with round stacked plates."
+    },
+    "Arnold Press": {
+      "slug": "arnold-press", "muscle": "DELTOID muscles of both shoulders", "view": "front",
+      "start": "seated upright on a bench with a back pad, dumbbells held in front of his chin, elbows tucked in front, palms facing his own face.",
+      "end": "seated in the same place, arms fully extended overhead, dumbbells above his head, palms now facing forward after the rotation.",
+      "gear": "A mid-grey padded bench with an upright back pad and two bright brushed steel dumbbells."
+    },
+    "Shrugs": {
+      "slug": "shrugs", "muscle": "UPPER TRAPEZIUS muscles of the neck and upper back", "view": "front",
+      "start": "standing tall, arms hanging straight down at his sides, a heavy dumbbell in each hand, shoulders relaxed and down.",
+      "end": "standing in the same place, arms still straight, shoulders shrugged straight up towards his ears as high as they go.",
+      "gear": "Two bright brushed steel dumbbells with round stacked plates."
+    },
+
+    "Barbell Curl": {
+      "slug": "barbell-curl", "muscle": "BICEPS muscles of both upper arms", "view": "front",
+      "start": "standing upright, arms hanging straight down, holding a barbell against his thighs with a shoulder-width underhand grip.",
+      "end": "standing in the same place, elbows pinned at his sides, the barbell curled up to the front of his shoulders.",
+      "gear": "A bright brushed steel barbell with round stacked plates on each end."
+    },
+    "Dumbbell Curl": {
+      "slug": "dumbbell-curl", "muscle": "BICEPS muscles of both upper arms", "view": "front",
+      "start": "standing upright, arms hanging straight down at his sides, a dumbbell in each hand, palms facing forward.",
+      "end": "standing in the same place, elbows at his sides, both dumbbells curled up to shoulder height, palms up.",
+      "gear": "Two bright brushed steel dumbbells with round stacked plates."
+    },
+    "Hammer Curl": {
+      "slug": "hammer-curl", "muscle": "BICEPS and BRACHIALIS muscles of both upper arms", "view": "front",
+      "start": "standing upright, arms hanging straight down at his sides, a dumbbell in each hand held vertically, palms facing inward towards his thighs.",
+      "end": "standing in the same place, elbows at his sides, both dumbbells curled to shoulder height with palms still facing inward, thumbs up.",
+      "gear": "Two bright brushed steel dumbbells with round stacked plates."
+    },
+    "Concentration Curl": {
+      "slug": "concentration-curl", "muscle": "BICEPS muscle of the working upper arm", "view": "side",
+      "start": "seated on the end of a flat bench, legs apart, leaning forward with his right elbow braced against the inside of his right thigh, right arm hanging straight down holding a dumbbell.",
+      "end": "in the same seated braced position, the dumbbell curled up towards his right shoulder, elbow still pinned to his thigh.",
+      "gear": "A mid-grey padded flat bench and one bright brushed steel dumbbell."
+    },
+    "Cable Curl": {
+      "slug": "cable-curl", "muscle": "BICEPS muscles of both upper arms", "view": "front",
+      "start": "standing upright facing a low cable pulley, arms hanging straight down, gripping a short straight bar with an underhand grip.",
+      "end": "standing in the same place, elbows pinned at his sides, the bar curled up to shoulder height against the cable's pull.",
+      "gear": "A light steel cable tower with a low pulley and a short brushed steel straight bar on a cable."
+    },
+    "Preacher Curl": {
+      "slug": "preacher-curl", "muscle": "BICEPS muscles of both upper arms", "view": "side",
+      "start": "seated at a preacher bench with the backs of his upper arms flat on the angled pad, arms fully extended down the pad, underhand grip on a curl bar.",
+      "end": "at the same bench, upper arms still flat on the pad, the bar curled up towards his chin.",
+      "gear": "A preacher curl bench: a mid-grey angled arm pad on a light steel frame, and a brushed steel curl bar with small plates."
+    },
+
+    "Tricep Pushdown": {
+      "slug": "tricep-pushdown", "muscle": "TRICEPS muscles of both upper arms", "view": "front",
+      "start": "standing upright facing a high cable pulley, elbows pinned at his sides and bent to 90 degrees, gripping a short straight bar at chest height.",
+      "end": "standing in the same place, elbows still pinned, arms pushed fully straight down so the bar is at his thighs.",
+      "gear": "A tall light steel cable tower with a high pulley and a short brushed steel straight bar."
+    },
+    "Skull Crusher": {
+      "slug": "skull-crusher", "muscle": "TRICEPS muscles of both upper arms", "view": "side",
+      "start": "lying on his back on a flat bench, upper arms vertical, elbows bent so a curl bar is lowered just above his forehead.",
+      "end": "on the same bench, upper arms still vertical, arms extended straight so the bar is directly above his chest.",
+      "gear": "A mid-grey padded flat bench and a brushed steel EZ curl bar with small round plates."
+    },
+    "Overhead Tricep Extension": {
+      "slug": "overhead-tricep-extension", "muscle": "TRICEPS muscles of both upper arms", "view": "side",
+      "start": "standing upright, both hands cupping one dumbbell held behind his head, elbows bent and pointing up beside his ears.",
+      "end": "standing in the same place, elbows still pointing up, arms extended straight so the dumbbell is directly overhead.",
+      "gear": "One bright brushed steel dumbbell held in both hands."
+    },
+    "Close-Grip Bench Press": {
+      "slug": "close-grip-bench-press", "muscle": "TRICEPS muscles of both upper arms", "view": "side",
+      "start": "lying on his back on a flat bench, holding a barbell at his lower chest with a narrow grip, hands close together, elbows tucked in tight to his ribs.",
+      "end": "on the same bench, arms fully extended straight up, pressing the barbell above his chest, elbows still tucked.",
+      "gear": "A mid-grey padded flat bench and a bright brushed steel barbell with round stacked plates."
+    },
+    "Tricep Dips": {
+      "slug": "tricep-dips", "muscle": "TRICEPS muscles of both upper arms", "view": "side",
+      "start": "supported on two parallel bars, arms fully extended, torso upright and vertical, knees bent and ankles crossed.",
+      "end": "on the same bars, elbows bent to about 90 degrees and tucked straight back, body lowered, torso still vertical.",
+      "gear": "Two parallel brushed steel dip bars on a light steel stand."
+    },
+    "Kickback": {
+      "slug": "kickback", "muscle": "TRICEPS muscle of the working upper arm", "view": "side",
+      "start": "with his left knee and left hand on a flat bench, back flat and parallel to the floor, right upper arm pinned against his side and the right elbow bent to 90 degrees holding a dumbbell.",
+      "end": "in the same braced position, right upper arm still pinned, the forearm extended straight back so the whole arm is in line with his torso.",
+      "gear": "A mid-grey padded flat bench and one bright brushed steel dumbbell."
+    },
+
+    "Squat": {
+      "slug": "squat", "muscle": "QUADRICEPS muscles of both thighs and the GLUTES", "view": "front",
+      "start": "standing tall with a barbell racked across his upper back and shoulders, hands gripping it wide, feet shoulder-width apart.",
+      "end": "in a deep squat with the same bar on his back, hips below knee level, knees tracking out over his toes, back flat and chest up.",
+      "gear": "A bright brushed steel barbell with large round stacked plates, held across the back of his shoulders."
+    },
+    "Leg Press": {
+      "slug": "leg-press", "muscle": "QUADRICEPS muscles of both thighs", "view": "side",
+      "start": "seated back in an angled leg press machine, feet shoulder-width on the footplate, knees bent in towards his chest.",
+      "end": "in the same seat, legs pressed almost fully straight, pushing the loaded platform away up the rails, knees not locked.",
+      "gear": "A 45 degree angled leg press machine: a light steel frame on rails, a mid-grey padded back seat and a large steel footplate with round plates loaded on the pegs."
+    },
+    "Romanian Deadlift": {
+      "slug": "romanian-deadlift", "muscle": "HAMSTRING muscles at the back of both thighs and the GLUTES", "view": "side",
+      "start": "standing tall, knees soft, holding a barbell at arm's length against the front of his thighs with an overhand grip.",
+      "end": "hinged forward at the hips with a flat back and only a slight knee bend, the bar lowered along his shins to mid-shin height, hips pushed far back.",
+      "gear": "A bright brushed steel barbell with round stacked plates on each end."
+    },
+    "Leg Curl": {
+      "slug": "leg-curl", "muscle": "HAMSTRING muscles at the back of both thighs", "view": "side",
+      "start": "lying face down on a leg curl machine, legs straight, the ankle roller resting against the back of his ankles.",
+      "end": "lying face down in the same place, knees bent so his heels are curled up towards his glutes, the roller lifted.",
+      "gear": "A lying leg curl machine: a mid-grey padded bench on a light steel frame with a padded ankle roller and a plate stack."
+    },
+    "Leg Extension": {
+      "slug": "leg-extension", "muscle": "QUADRICEPS muscles of both thighs", "view": "side",
+      "start": "seated upright in a leg extension machine, knees bent at 90 degrees over the edge of the seat, shins behind the padded roller.",
+      "end": "seated in the same place, both legs extended straight out in front of him, lifting the roller to horizontal.",
+      "gear": "A seated leg extension machine: a mid-grey padded seat and back on a light steel frame, with a padded shin roller and a plate stack."
+    },
+    "Lunges": {
+      "slug": "lunges", "muscle": "QUADRICEPS muscles of both thighs and the GLUTES", "view": "side",
+      "start": "standing tall, feet together, a dumbbell hanging at arm's length in each hand.",
+      "end": "in a deep forward lunge, front thigh parallel to the floor and front knee over the ankle, back knee lowered close to the floor, torso upright, dumbbells still hanging.",
+      "gear": "Two bright brushed steel dumbbells with round stacked plates."
+    },
+    "Calf Raise": {
+      "slug": "calf-raise", "muscle": "CALF muscles, the gastrocnemius, of both lower legs", "view": "side",
+      "start": "standing upright on a low step with his heels dropped below the edge, a dumbbell in each hand at his sides, calves stretched.",
+      "end": "standing on the same step, pushed right up onto the balls of his feet, heels lifted as high as they go, calves fully contracted.",
+      "gear": "A low light steel calf-raise step and two bright brushed steel dumbbells."
+    },
+    "Hack Squat": {
+      "slug": "hack-squat", "muscle": "QUADRICEPS muscles of both thighs", "view": "side",
+      "start": "standing on the footplate of an angled hack squat machine with his back against the sled pad and shoulders under the pads, legs almost straight.",
+      "end": "in the same machine, knees bent deep so his thighs are below parallel, sled lowered down the rails, back still flat against the pad.",
+      "gear": "An angled hack squat machine: a light steel frame on rails with a mid-grey padded back sled, shoulder pads and round plates on the pegs."
+    },
+
+    "Plank": {
+      "slug": "plank", "muscle": "RECTUS ABDOMINIS and deep core muscles of the abdomen", "view": "side",
+      "start": "in a forearm plank on the floor, forearms flat, elbows under his shoulders, body in one straight rigid line from head to heels, toes on the ground.",
+      "end": "holding exactly the same forearm plank, body still in one straight line, abdomen braced hard.",
+      "gear": "No equipment at all, bare forearms and toes on the ground."
+    },
+    "Crunches": {
+      "slug": "crunches", "muscle": "RECTUS ABDOMINIS muscles of the abdomen", "view": "side",
+      "start": "lying on his back on the floor, knees bent with feet flat, hands lightly behind his head, shoulders resting down.",
+      "end": "in the same position, shoulder blades curled a short way off the floor, ribs drawn towards his hips, lower back still down.",
+      "gear": "No equipment at all, lying on the bare ground."
+    },
+    "Hanging Leg Raise": {
+      "slug": "hanging-leg-raise", "muscle": "RECTUS ABDOMINIS muscles of the lower abdomen", "view": "side",
+      "start": "hanging at full stretch from a horizontal bar with an overhand grip, body straight, legs hanging straight down.",
+      "end": "hanging from the same bar, legs raised straight out in front to hip height, forming an L shape, toes pointed.",
+      "gear": "A single horizontal brushed steel pull-up bar at the top of the frame."
+    },
+    "Cable Crunch": {
+      "slug": "cable-crunch", "muscle": "RECTUS ABDOMINIS muscles of the abdomen", "view": "side",
+      "start": "kneeling on the floor facing away from a high cable pulley, holding a rope attachment beside his head, torso upright.",
+      "end": "kneeling in the same place, torso crunched down and forward, elbows driven towards his thighs, spine rounded.",
+      "gear": "A tall light steel cable tower with a high pulley and a pale rope attachment."
+    },
+    "Russian Twist": {
+      "slug": "russian-twist", "muscle": "OBLIQUE muscles at the sides of the abdomen", "view": "front",
+      "start": "seated on the floor leaning back about 45 degrees, knees bent and heels raised, holding a steel weight plate with both hands straight out in front of his chest.",
+      "end": "in the same seated lean, torso rotated fully to one side, the plate carried round past that hip, hips still square.",
+      "gear": "One round brushed steel weight plate held in both hands."
+    },
+    "Ab Wheel": {
+      "slug": "ab-wheel", "muscle": "RECTUS ABDOMINIS and deep core muscles of the abdomen", "view": "side",
+      "start": "kneeling on the floor, gripping the handles of an ab roller wheel directly beneath his shoulders, back flat.",
+      "end": "still kneeling, the wheel rolled far out in front so his body is stretched almost flat and parallel to the floor, arms extended, back still flat.",
+      "gear": "A small ab roller wheel with a brushed steel axle and grey handles."
+    },
+    "Sit-Ups": {
+      "slug": "sit-ups", "muscle": "RECTUS ABDOMINIS muscles of the abdomen", "view": "side",
+      "start": "lying flat on his back on the floor, knees bent with feet flat, arms crossed over his chest.",
+      "end": "curled all the way up to a seated position, torso lifted to near vertical, knees still bent, arms still crossed.",
+      "gear": "No equipment at all, lying on the bare ground."
+    }
+  }
+}
