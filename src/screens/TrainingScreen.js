@@ -25,7 +25,7 @@ import { requestNotificationPermissions, scheduleTimerNotification, cancelTimerN
 import { syncWorkout } from '../utils/syncWorkout';
 import { generateId } from '../utils/storage';
 import { saveActiveSession, clearActiveSession } from '../utils/activeSession';
-import { EXERCISE_TYPES, BODY_SECTIONS, EXERCISES_BY_SECTION, WARMUP_TYPES, CARDIO_TYPES, CARDIO_TYPE_LABELS } from '../data/exercises';
+import { EXERCISE_TYPES, BODY_SECTIONS, EXERCISES_BY_SECTION, WARMUP_TYPES, CARDIO_TYPES, CARDIO_TYPE_LABELS, defaultLoadFor } from '../data/exercises';
 import { Stepper } from '../components/Stepper';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -645,7 +645,7 @@ function ExercisePicker({ value, onChange }) {
             <View style={qam.chipRow}>
               {(EXERCISES_BY_SECTION[bodySection] ?? []).map(n => (
                 <TouchableOpacity key={n} style={[qam.chip, name === n && qam.chipActive]}
-                  onPress={() => onChange({ name: n })}>
+                  onPress={() => onChange({ name: n, ...defaultLoadFor(n) })}>
                   <Text style={[qam.chipTxt, name === n && qam.chipActiveTxt]}>{n}</Text>
                 </TouchableOpacity>
               ))}
@@ -816,7 +816,14 @@ function QuickAddModal({ exercises, onAdd, onClose }) {
 
           {step === 'form' && type === EXERCISE_TYPES.REGULAR && (
             <>
-              <ExercisePicker value={regEx} onChange={updateRegEx} />
+              <ExercisePicker value={regEx} onChange={patch => {
+                updateRegEx(patch);
+                // regEx does not hold the load type -- this form keeps it in
+                // its own state because LoadTypeChoice sits outside the picker
+                // -- so the picker's suggestion has to be forwarded by hand or
+                // it would be written to a field nothing reads.
+                if ('loadType' in patch) { setLoadType(patch.loadType); setBarKg(patch.barKg ?? null); }
+              }} />
               <LoadTypeChoice value={loadType} barKg={barKg}
                               onChange={(v, b) => { setLoadType(v); setBarKg(b); }} />
               <View style={qam.stepperRow}>

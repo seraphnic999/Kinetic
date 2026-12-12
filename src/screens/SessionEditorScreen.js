@@ -12,7 +12,7 @@ import { LoadTypeChoice } from '../components/LoadTypeChoice';
 import { PickerModal } from '../components/PickerModal';
 import { EmptyState } from '../components/States';
 import { upsertSession, generateId } from '../utils/storage';
-import { BODY_SECTIONS, EXERCISES_BY_SECTION, WARMUP_TYPES, EXERCISE_TYPES, CARDIO_TYPES, CARDIO_TYPE_LABELS } from '../data/exercises';
+import { BODY_SECTIONS, EXERCISES_BY_SECTION, WARMUP_TYPES, EXERCISE_TYPES, CARDIO_TYPES, CARDIO_TYPE_LABELS, defaultLoadFor } from '../data/exercises';
 import { formatTime } from '../utils/time';
 import { templateExerciseLabel } from '../utils/analytics';
 
@@ -121,7 +121,12 @@ function RegularExerciseForm({ exercise, onChange }) {
         visible={showExercise}
         title="Select Exercise"
         options={exerciseOptions}
-        onSelect={name => onChange({ ...exercise, name, customName: '' })}
+        // Picking the exercise also answers what its weight means: a
+        // Dumbbell Curl is a pair, a Bench Press is a bar. Re-applied on every
+        // change of name, because a load type set for the PREVIOUS exercise is
+        // not an opinion about this one. Spread last, and empty for a name we
+        // have no view on, so 'Other' keeps whatever was chosen by hand.
+        onSelect={name => onChange({ ...exercise, name, customName: '', ...defaultLoadFor(name) })}
         onClose={() => setShowExercise(false)}
       />
     </View>
