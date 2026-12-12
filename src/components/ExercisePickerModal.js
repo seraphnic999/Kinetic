@@ -110,7 +110,7 @@ const s = StyleSheet.create({
   previewWrap: { padding: Spacing.lg, gap: Spacing.lg },
   save: { backgroundColor: Colors.ember, borderRadius: Radius.full, minHeight: Touch.min,
           alignItems: 'center', justifyContent: 'center', paddingVertical: Spacing.md },
-  saveTxt: { ...Typography.label, color: onAccent(Colors.ember), letterSpacing: 1 },
+  saveTxt: { ...Typography.label, color: onAccent, letterSpacing: 1 },
   already: { ...Typography.bodySmall, color: Colors.textMuted, textAlign: 'center' },
   noArt:   { ...Typography.body, color: Colors.textMuted, textAlign: 'center',
              paddingVertical: Spacing.xl },
