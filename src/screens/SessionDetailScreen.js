@@ -55,10 +55,11 @@ import { shapeSessions, deriveSession, dayLabel, fmtDur, fmtTonnes,
          loadLabel, LOAD_TYPES } from '../utils/analytics';
 import { CompletedSets } from '../components/CompletedSets';
 import { PickerModal } from '../components/PickerModal';
+import { ExercisePickerModal } from '../components/ExercisePickerModal';
 import { LoadTypeChoice } from '../components/LoadTypeChoice';
 import { BODY_SECTIONS, EXERCISES_BY_SECTION, defaultLoadFor } from '../data/exercises';
-import { listSets, listStationSets, patchSet, patchComboSub, removeSet,
-         renameExercise, renameStation, summaryOf } from '../utils/timelineEdit';
+import { listSets, listStationSets, patchSet, patchComboSub, removeSet, removeExercise,
+         removeStation, renameExercise, renameStation, summaryOf } from '../utils/timelineEdit';
 
 const SELECT = `
   id, name, started_at, duration_secs, timeline,
@@ -71,6 +72,32 @@ const SELECT = `
 
 /** Only these columns are editable, and only on rows that carry real loads. */
 const isEditable = (row) => row.exercise_type === 'regular';
+
+/**
+ * What removing this row actually costs, said plainly before it happens.
+ *
+ * The number of sets matters: "goes with its 3 sets" is a different decision
+ * from "goes", and the row you are most likely to remove is the one whose sets
+ * you have just deleted one by one.
+ */
+const dropMessage = (row, rows) => {
+  if (!row) return '';
+  if (row.exercise_type === 'combo') {
+    const kids = (rows ?? []).filter(r => r.depth > 0 && r.parentId === row.id);
+    return `The whole combo goes, and the ${kids.length} exercise${kids.length === 1 ? '' : 's'} inside it`
+         + `${kids.length ? ` — ${kids.map(k => k.exercise_name).join(', ')}` : ''}.`;
+  }
+  const n = row.sets_completed ?? 0;
+  const base = row.depth > 0
+    ? 'This station comes out of every round of its combo'
+    : 'This exercise comes out of the session';
+  return n
+    ? `${base}, along with ${n} logged set${n === 1 ? '' : 's'}. Your totals recompute without it.`
+    : `${base}. Your totals recompute without it.`;
+};
+
+/** Marks a row that exists only on this screen until Save writes it. */
+const NEW_PREFIX = 'new:';
 
 /** Columns whose value is a word. The rest are coerced to numbers on save. */
 const TEXT_COLS = new Set(['exercise_name', 'body_section', 'load_type']);
@@ -85,6 +112,9 @@ export default function SessionDetailScreen({ navigation, route }) {
   const [loading, setLoading] = useState(true);
   const [edits, setEdits]     = useState({});   // rowId -> { weight_kg, reps, sets_completed }
   const [picking, setPicking] = useState(null);  // { rowId, kind: 'section'|'exercise' }
+  const [removed, setRemoved] = useState(() => new Set());  // row ids to delete on save
+  const [added, setAdded]     = useState([]);               // drafts, not yet in the DB
+  const [dropping, setDrop]   = useState(null);             // row awaiting confirmation
   const [tl, setTl]           = useState(null); // the edited timeline, or null if untouched
   const [saving, setSaving]   = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -124,18 +154,28 @@ export default function SessionDetailScreen({ navigation, route }) {
     return shapeSessions([{
       ...session,
       timeline: workingTl,
-      workout_exercises: (session.workout_exercises ?? []).map(e =>
-        edits[e.id] ? { ...e, ...edits[e.id] } : e),
+      // Removals and additions are folded in BEFORE shaping, so the tonnage at
+      // the top is what the session will weigh once saved -- not what it
+      // weighed before you took an exercise out of it.
+      workout_exercises: [
+        ...(session.workout_exercises ?? []).filter(e => !removed.has(e.id)),
+        ...added,
+      ].map(e => (edits[e.id] ? { ...e, ...edits[e.id] } : e)),
     }])[0];
-  }, [session, edits, workingTl]);
+  }, [session, edits, workingTl, removed, added]);
 
   /** Every lifting row, parents and combo children alike, in performed order. */
+  // Added rows go after everything performed, in the order you add them.
+  const nextPerfOrder = useMemo(
+    () => 1 + Math.max(0, ...(session?.workout_exercises ?? []).map(e => e.perf_order ?? 0)),
+    [session]);
+
   const rows = useMemo(() => {
     if (!shaped) return [];
     const out = [];
     for (const e of shaped.exercises ?? []) {
       out.push({ ...e, depth: 0 });
-      for (const c of e.children ?? []) out.push({ ...c, depth: 1, parentName: e.exercise_name });
+      for (const c of e.children ?? []) out.push({ ...c, depth: 1, parentName: e.exercise_name, parentId: e.id });
     }
     return out;
   }, [shaped]);
@@ -150,7 +190,8 @@ export default function SessionDetailScreen({ navigation, route }) {
   const setValue = (row, field, v) =>
     setEdits(prev => ({ ...prev, [row.id]: { ...prev[row.id], [field]: v } }));
 
-  const dirty = Object.keys(edits).length > 0 || tl != null;
+  const dirty = Object.keys(edits).length > 0 || tl != null
+    || removed.size > 0 || added.length > 0;
 
   // Derived live from the edited values, so the tonnage at the top moves as you
   // correct a weight — which is the confirmation that you fixed the right row.
@@ -179,6 +220,84 @@ export default function SessionDetailScreen({ navigation, route }) {
     return mine.length ? mine : null;
   };
 
+  // ─── Adding and removing whole exercises ─────────────────────────────────
+
+  /**
+   * Take an exercise out of the session entirely.
+   *
+   * Deleting its last set left a row claiming zero sets of something — which
+   * still counts as an exercise you did, still shows in the split, and could
+   * not be got rid of. So the row goes, and its events go with it: the time
+   * under load is summed across every `set_done` in the session, and an
+   * exercise removed because it never happened would otherwise go on
+   * contributing minutes with no row left to explain them.
+   *
+   * A combo station takes only its own column out of each round — you did do
+   * the rounds. The last station standing takes the empty combo with it.
+   */
+  const dropRow = (row) => {
+    setDrop(null);
+    const kids = row.exercise_type === 'combo'
+      ? rows.filter(r => r.depth > 0 && r.parentId === row.id)
+      : [];
+
+    if (workingTl) {
+      let next = workingTl;
+      if (row.depth > 0)            next = removeStation(next, row.exercise_name);
+      else if (kids.length)         for (const k of kids) next = removeStation(next, k.exercise_name);
+      else                          next = removeExercise(next, { exerciseName: row.exercise_name });
+      setTl(next);
+    }
+
+    setRemoved(prev => {
+      const n = new Set(prev);
+      n.add(row.id);
+      // The database cascades parent to children, but the screen has to agree
+      // with it or the preview would keep counting stations of a combo that
+      // is on its way out.
+      for (const k of kids) n.add(k.id);
+      return n;
+    });
+
+    // A draft never reached the database; there is nothing to delete, only to
+    // forget. Edits to a removed row would be an update to a deleted id.
+    if (String(row.id).startsWith(NEW_PREFIX)) setAdded(prev => prev.filter(x => x.id !== row.id));
+    setEdits(prev => {
+      const n = { ...prev };
+      delete n[row.id];
+      for (const k of kids) delete n[k.id];
+      return n;
+    });
+  };
+
+  /**
+   * A draft exercise, not yet in the database.
+   *
+   * It carries no timeline events, and that is correct rather than a gap: the
+   * volume maths falls back to weight x sets x reps for any row the timeline
+   * does not account for, which is exactly what a row added after the fact
+   * honestly is. Inventing `set_done` events would be claiming a per-set
+   * record of sets nobody logged.
+   */
+  const addDraft = (section) => {
+    const id = `${NEW_PREFIX}${Date.now()}-${added.length}`;
+    setAdded(prev => [...prev, {
+      id,
+      exercise_type: 'regular',
+      exercise_name: '',
+      body_section:  section ?? null,
+      status:        'complete',
+      perf_order:    nextPerfOrder + prev.length,
+      weight_kg:     null,
+      reps:          10,
+      sets_planned:  3,
+      sets_completed: 3,
+      load_type:     null,
+      bar_kg:        null,
+    }]);
+    setPicking({ rowId: id, kind: section ? 'exercise' : 'section' });
+  };
+
   // ─── Changing WHICH exercise a row is ─────────────────────────────────────
 
   /**
@@ -193,7 +312,8 @@ export default function SessionDetailScreen({ navigation, route }) {
   const changeExercise = (row, name) => {
     if (!name || name === row.exercise_name) return;
     const section = textOf(row, 'body_section') ?? row.body_section ?? null;
-    if (workingTl) {
+    const isDraft = String(row.id).startsWith(NEW_PREFIX);
+    if (workingTl && !isDraft && row.exercise_name) {
       setTl(row.depth > 0
         ? renameStation(workingTl, row.exercise_name, name, section)
         : renameExercise(workingTl, { exerciseName: row.exercise_name }, name, section));
@@ -245,7 +365,40 @@ export default function SessionDetailScreen({ navigation, route }) {
           .from('workout_sessions').update({ timeline: tl }).eq('id', sessionId);
         if (error) throw error;
       }
+      // Deletions before anything else: an update to a row that is on its way
+      // out is work thrown away, and a combo parent takes its stations with it
+      // through the cascade, so touching those afterwards would 404.
+      const toDelete = [...removed].filter(id => !String(id).startsWith(NEW_PREFIX));
+      if (toDelete.length) {
+        const { error } = await supabase
+          .from('workout_exercises').delete().in('id', toDelete);
+        if (error) throw error;
+      }
+
+      if (added.length) {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user?.id) throw new Error('Signed out — sign in again to save.');
+        const rowsToInsert = added
+          .map(d => ({ ...d, ...(edits[d.id] ?? {}) }))
+          // A draft you opened and never named is not an exercise. Dropping it
+          // silently beats refusing to save the corrections beside it.
+          .filter(d => (d.exercise_name ?? '').trim())
+          .map(({ id, ...d }) => ({
+            ...d,
+            exercise_name: String(d.exercise_name).trim(),
+            session_id: sessionId,
+            user_id: user.id,
+          }));
+        if (rowsToInsert.length) {
+          const { error } = await supabase.from('workout_exercises').insert(rowsToInsert);
+          if (error) throw error;
+        }
+      }
+
       for (const [rowId, patch] of Object.entries(edits)) {
+        // Drafts were just inserted with their edits already folded in, and
+        // removed rows no longer exist.
+        if (String(rowId).startsWith(NEW_PREFIX) || removed.has(rowId)) continue;
         const clean = {};
         for (const [k, v] of Object.entries(patch)) {
           if (TEXT_COLS.has(k)) {
@@ -264,6 +417,8 @@ export default function SessionDetailScreen({ navigation, route }) {
       }
       setEdits({});
       setTl(null);
+      setRemoved(new Set());
+      setAdded([]);
       // The cached "last time" is now wrong for anything touched here.
       await refreshExerciseHistory();
       await load();
@@ -349,12 +504,16 @@ export default function SessionDetailScreen({ navigation, route }) {
           return (
             <View key={row.id} style={[s.card, row.depth > 0 && s.childCard]}>
               <View style={s.cardHead}>
+                <View style={s.headRow}>
+                  <View style={s.headMain}>
                 {editable ? (
                   <TouchableOpacity onPress={() => setPicking({ rowId: row.id, kind: 'exercise' })}
                     accessibilityRole="button"
                     accessibilityLabel={`Change exercise, currently ${name}`}>
                     <View style={s.nameRow}>
-                      <Text style={s.exName} numberOfLines={1}>{name}</Text>
+                      <Text style={[s.exName, !name && s.exNameEmpty]} numberOfLines={1}>
+                        {name || 'choose an exercise'}
+                      </Text>
                       <Icon name="chevronDown" size={IconSize.meta} color={Colors.textMuted} />
                     </View>
                   </TouchableOpacity>
@@ -379,6 +538,13 @@ export default function SessionDetailScreen({ navigation, route }) {
                           : `per side · +${valueOf(row, 'bar_kg') ?? 20} kg bar`}
                       </Text>
                     : null}
+                </View>
+                  </View>
+                  <TouchableOpacity onPress={() => setDrop(row)} hitSlop={10} style={s.drop}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${name || 'this exercise'} from this session`}>
+                    <Icon name="trash" size={IconSize.meta} color={Colors.danger} />
+                  </TouchableOpacity>
                 </View>
               </View>
 
@@ -453,6 +619,23 @@ export default function SessionDetailScreen({ navigation, route }) {
           );
         })}
 
+        <TouchableOpacity style={s.addBtn} onPress={() => addDraft(null)} activeOpacity={0.8}
+          accessibilityRole="button" accessibilityLabel="Add an exercise to this session">
+          <Icon name="add" size={IconSize.row} color={Colors.ember} />
+          <Text style={s.addTxt}>ADD AN EXERCISE</Text>
+        </TouchableOpacity>
+
+        <ConfirmDialog
+          visible={!!dropping}
+          onDismiss={() => setDrop(null)}
+          icon="trash"
+          iconColor={Colors.danger}
+          title={`Remove ${dropping?.exercise_name || 'this exercise'}?`}
+          message={dropMessage(dropping, rows)}
+          dismissLabel="Keep it"
+          actions={[{ label: 'Remove', tone: 'danger', onPress: () => dropRow(dropping) }]}
+        />
+
         {/* One picker for the whole screen rather than two per row: eighty-odd
             exercises mounted once each under every row of a long session is a
             lot of list to carry for a sheet that is open one at a time. */}
@@ -470,10 +653,10 @@ export default function SessionDetailScreen({ navigation, route }) {
                 onSelect={v => changeSection(row, v)}
                 onClose={() => setPicking(null)}
               />
-              <PickerModal
+              <ExercisePickerModal
                 visible={picking.kind === 'exercise'}
                 title={sec ? `${sec} exercises` : 'Exercise'}
-                options={EXERCISES_BY_SECTION[sec] ?? []}
+                options={(EXERCISES_BY_SECTION[sec] ?? []).filter(n => n !== 'Other')}
                 selected={textOf(row, 'exercise_name') ?? row.exercise_name}
                 onSelect={v => changeExercise(row, v)}
                 onClose={() => setPicking(null)}
@@ -547,6 +730,15 @@ const s = StyleSheet.create({
   // Underlined rather than tinted: the section is a control, but it must not
   // compete with the ember of the save bar or the gold of a set you are fixing.
   exSubBtn:  { textDecorationLine: 'underline', color: Colors.text },
+  exNameEmpty: { color: Colors.textMuted, fontStyle: 'italic' },
+  headRow:   { flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm },
+  headMain:  { flex: 1, minWidth: 0, gap: 2 },
+  drop:      { padding: Spacing.sm, marginTop: -Spacing.xs },
+  addBtn:    { flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+               gap: Spacing.sm, minHeight: Touch.min, borderRadius: Radius.md,
+               borderWidth: 1, borderColor: Colors.ember + '66', borderStyle: 'dashed',
+               marginTop: Spacing.md },
+  addTxt:    { ...Typography.label, color: Colors.ember, letterSpacing: 1 },
   exSubRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   exLoad: { ...Typography.caption, color: Colors.ice },
   exSub:     { ...Typography.bodySmall, color: Colors.textMuted },

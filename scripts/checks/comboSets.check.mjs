@@ -103,6 +103,31 @@ const twice = [combo(1, [['Dumbbell Curl', 15], ['Dumbbell Curl', 12]])];
 ok('a combo running one exercise twice is left to the steppers',
    TE.listStationSets(twice, 'Dumbbell Curl').length, 0);
 
+
+// ── Removing a whole exercise, and a single station ───────────────────────
+const noStation = TE.removeStation(timeline, 'Plank');
+ok('removing a station leaves its combo running',
+   TE.listStationSets(noStation, 'Romanian Deadlift').map(x => x.weight), [32, 32, 32]);
+ok('...and nothing answers for the station', TE.listStationSets(noStation, 'Plank').length, 0);
+ok('...and the other combos are untouched',
+   TE.listStationSets(noStation, 'Tricep Pushdown').length, 3);
+
+const lonely = [combo(1, [['Plank', 0]]), combo(2, [['Plank', 0]]),
+                { action: 'set_done', exerciseName: 'Squat', setNumber: 1, weight: 40, reps: 5 }];
+ok('a round left with no stations is dropped whole, not kept empty',
+   TE.removeStation(lonely, 'Plank').length, 1);
+ok('...and the exercise beside it survives',
+   TE.listSets(TE.removeStation(lonely, 'Plank'), { exerciseName: 'Squat' }).length, 1);
+
+const noSquat = TE.removeExercise(timeline, { exerciseName: 'Squat' });
+ok('removing a regular exercise takes its events', 
+   TE.listSets(noSquat, { exerciseName: 'Squat' }).length, 0);
+ok('...and leaves every combo station intact',
+   ['Romanian Deadlift','Bench Press','Front Raise','Dumbbell Curl']
+     .map(n => TE.listStationSets(noSquat, n).length), [3, 3, 3, 3]);
+ok('...and leaves the other plain exercise alone',
+   TE.listSets(noSquat, { exerciseName: 'Lat Pulldown' }).map(x => x.weight), [50]);
+
 writeFileSync(join(dir, 'done'), '');
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

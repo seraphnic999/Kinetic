@@ -11,6 +11,7 @@ import { Stepper } from '../components/Stepper';
 import { LoadTypeChoice } from '../components/LoadTypeChoice';
 import { ExerciseArt } from '../components/ExerciseArt';
 import { PickerModal } from '../components/PickerModal';
+import { ExercisePickerModal } from '../components/ExercisePickerModal';
 import { EmptyState } from '../components/States';
 import { upsertSession, generateId } from '../utils/storage';
 import { BODY_SECTIONS, EXERCISES_BY_SECTION, WARMUP_TYPES, EXERCISE_TYPES, CARDIO_TYPES, CARDIO_TYPE_LABELS, defaultLoadFor } from '../data/exercises';
@@ -121,10 +122,11 @@ function RegularExerciseForm({ exercise, onChange }) {
         onSelect={sec => onChange({ ...exercise, bodySection: sec, name: '', customName: '' })}
         onClose={() => setShowSection(false)}
       />
-      <PickerModal
+      <ExercisePickerModal
         visible={showExercise}
         title="Select Exercise"
         options={exerciseOptions}
+        selected={exercise.name}
         // Picking the exercise also answers what its weight means: a
         // Dumbbell Curl is a pair, a Bench Press is a bar. Only a SUGGESTION,
         // and only on a real change of name -- a bench press is pressed with

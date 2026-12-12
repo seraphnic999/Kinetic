@@ -243,6 +243,26 @@ export function removeExercise(timeline, match) {
 }
 
 /**
+ * Drop one station out of every round of its combo.
+ *
+ * The combo keeps happening — you did the rounds — so the events stay and only
+ * this station's column goes. A round left with no stations at all is dropped
+ * whole: it records nothing, and keeping it would go on contributing its
+ * `durationSecs` to the session's time under load with nothing to show for it.
+ */
+export function removeStation(timeline, stationName) {
+  if (!stationName) return timeline ?? [];
+  const out = [];
+  for (const e of timeline ?? []) {
+    if (!isSetDone(e) || !Array.isArray(e.subExercises)) { out.push(e); continue; }
+    const kept = e.subExercises.filter(x => x?.name !== stationName);
+    if (kept.length === e.subExercises.length) { out.push(e); continue; }
+    if (kept.length) out.push({ ...e, subExercises: kept });
+  }
+  return out;
+}
+
+/**
  * The summary fields a `workout_exercises` row should carry for these sets.
  *
  * The row and the timeline have to agree or `shapeSessions` stops trusting the
