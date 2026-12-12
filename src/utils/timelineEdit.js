@@ -74,6 +74,92 @@ export function listSets(timeline, match) {
 }
 
 /**
+ * The completed sets of one COMBO STATION, found by the station's own name.
+ *
+ * ── Why this cannot go through the parent ──────────────────────────────────
+ * Every combo ever logged is literally named "Combo" — see the COMBO branch of
+ * the quick-add form, which hard-codes `name: 'Combo'`. So a session with four
+ * supersets has four parents sharing one name, and asking the timeline for
+ * "the sets of Combo" pools all of them: a two-station superset done four
+ * times over a session returned twelve rounds, and the station at index 0 of
+ * the FIRST combo was shown the index-0 station of all four. That is how a
+ * Romanian Deadlift came to list twelve sets at four different weights.
+ *
+ * The station names are the real handles, and they are already how the volume
+ * maths finds these sets (`setsFromTimeline` in analytics keys combo work by
+ * `sub.name`, never by the parent). Matching the same way here is what makes
+ * the editor agree with the totals it is editing.
+ *
+ * A round where the name appears twice is skipped rather than guessed at: a
+ * combo running one exercise at two stations would otherwise have both rows
+ * editing the first. Analytics refuses that case too, so the row simply falls
+ * back to the whole-exercise editor, and the two stay consistent.
+ *
+ * `subIndex` travels with each set because the station's position is a fact
+ * about that round, not about the exercise — reading it from the first round
+ * and applying it to the rest is the same mistake one level down.
+ */
+export function listStationSets(timeline, stationName) {
+  if (!stationName) return [];
+  const out = [];
+  (timeline ?? []).forEach((e, at) => {
+    if (!isSetDone(e) || !Array.isArray(e.subExercises)) return;
+    const hits = e.subExercises.filter(x => x?.name === stationName);
+    if (hits.length !== 1) return;
+    const subIndex = e.subExercises.findIndex(x => x?.name === stationName);
+    const sub = e.subExercises[subIndex];
+    out.push({
+      at,
+      subIndex,
+      n: out.length + 1,
+      setNumber: e.setNumber ?? out.length + 1,
+      weight: sub?.weight,
+      reps: sub?.reps,
+      durationSecs: e.durationSecs,
+      subExercises: null,
+    });
+  });
+  return out;
+}
+
+/**
+ * Rename an exercise everywhere the timeline names it.
+ *
+ * Changing which exercise a logged row WAS has to reach the events too. The
+ * row and the events are matched by name, and the volume maths reads the
+ * events — so renaming the row alone would strand its sets under the old name,
+ * where nothing would find them and the tonnage would quietly fall back to the
+ * flat average. `bodySection` travels with it for the same reason.
+ */
+export function renameExercise(timeline, match, newName, newSection) {
+  if (!newName) return timeline ?? [];
+  return (timeline ?? []).map(e => {
+    if (!e || !matches(e, match)) return e;
+    const next = { ...e, exerciseName: newName };
+    if (newSection !== undefined) next.bodySection = newSection ?? null;
+    return next;
+  });
+}
+
+/** The same, for one station inside every round of its combo. */
+export function renameStation(timeline, stationName, newName, newSection) {
+  if (!stationName || !newName) return timeline ?? [];
+  return (timeline ?? []).map(e => {
+    if (!isSetDone(e) || !Array.isArray(e.subExercises)) return e;
+    if (e.subExercises.filter(x => x?.name === stationName).length !== 1) return e;
+    return {
+      ...e,
+      subExercises: e.subExercises.map(x => {
+        if (x?.name !== stationName) return x;
+        const n = { ...x, name: newName };
+        if (newSection !== undefined) n.bodySection = newSection ?? null;
+        return n;
+      }),
+    };
+  });
+}
+
+/**
  * Correct one set's weight and/or reps. `at` comes from `listSets`.
  *
  * Only the two fields anyone mis-enters. Not `durationSecs` — it was measured,

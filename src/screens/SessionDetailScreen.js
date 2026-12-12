@@ -54,7 +54,11 @@ import { refreshExerciseHistory } from '../utils/exerciseHistory';
 import { shapeSessions, deriveSession, dayLabel, fmtDur, fmtTonnes,
          loadLabel, LOAD_TYPES } from '../utils/analytics';
 import { CompletedSets } from '../components/CompletedSets';
-import { listSets, patchSet, patchComboSub, removeSet, summaryOf } from '../utils/timelineEdit';
+import { PickerModal } from '../components/PickerModal';
+import { LoadTypeChoice } from '../components/LoadTypeChoice';
+import { BODY_SECTIONS, EXERCISES_BY_SECTION, defaultLoadFor } from '../data/exercises';
+import { listSets, listStationSets, patchSet, patchComboSub, removeSet,
+         renameExercise, renameStation, summaryOf } from '../utils/timelineEdit';
 
 const SELECT = `
   id, name, started_at, duration_secs, timeline,
@@ -68,6 +72,11 @@ const SELECT = `
 /** Only these columns are editable, and only on rows that carry real loads. */
 const isEditable = (row) => row.exercise_type === 'regular';
 
+/** Columns whose value is a word. The rest are coerced to numbers on save. */
+const TEXT_COLS = new Set(['exercise_name', 'body_section', 'load_type']);
+/** Columns where null is a real value — a cleared bar weight, not a no-op. */
+const NULLABLE_NUM_COLS = new Set(['bar_kg']);
+
 export default function SessionDetailScreen({ navigation, route }) {
   const insets = useSafeAreaInsets();
   const { sessionId } = route.params ?? {};
@@ -75,6 +84,7 @@ export default function SessionDetailScreen({ navigation, route }) {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
   const [edits, setEdits]     = useState({});   // rowId -> { weight_kg, reps, sets_completed }
+  const [picking, setPicking] = useState(null);  // { rowId, kind: 'section'|'exercise' }
   const [tl, setTl]           = useState(null); // the edited timeline, or null if untouched
   const [saving, setSaving]   = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -133,6 +143,10 @@ export default function SessionDetailScreen({ navigation, route }) {
   const valueOf = (row, field) =>
     edits[row.id]?.[field] ?? (row[field] == null ? null : Number(row[field]));
 
+  /** The same, for the fields that are words rather than numbers. */
+  const textOf = (row, field) =>
+    (row.id in edits && field in edits[row.id]) ? edits[row.id][field] : row[field];
+
   const setValue = (row, field, v) =>
     setEdits(prev => ({ ...prev, [row.id]: { ...prev[row.id], [field]: v } }));
 
@@ -143,22 +157,6 @@ export default function SessionDetailScreen({ navigation, route }) {
   const preview = useMemo(() => shaped ? deriveSession(shaped) : null, [shaped]);
 
   // ─── Per-set correction ───────────────────────────────────────────────────
-
-  /**
-   * Which combo station a child row is, within its parent's rounds.
-   *
-   * A combo's sets live on the PARENT's events, with the stations in an array,
-   * so correcting a child means reaching into that array by index. The index
-   * is matched by name rather than by `perf_order` arithmetic, and only when
-   * the name appears exactly once among the stations — a combo that runs the
-   * same exercise twice would otherwise have both rows editing the first one.
-   */
-  const comboSubIndex = (row, parentSets) => {
-    const stations = parentSets[0]?.subExercises ?? [];
-    const hits = stations.filter(x => x?.name === row.exercise_name).length;
-    if (hits !== 1) return -1;
-    return stations.findIndex(x => x?.name === row.exercise_name);
-  };
 
   /**
    * The sets this row can be edited through, or null to fall back to the
@@ -172,21 +170,54 @@ export default function SessionDetailScreen({ navigation, route }) {
    */
   const setsFor = (row) => {
     if (!row.sets?.length || !workingTl) return null;
-    if (row.depth > 0) {
-      const parentSets = listSets(workingTl, { exerciseName: row.parentName });
-      const idx = comboSubIndex(row, parentSets);
-      if (idx < 0 || !parentSets.length) return null;
-      // Present the station's own numbers, keeping the parent event's handle.
-      return parentSets.map(set => ({
-        ...set,
-        subIndex: idx,
-        subExercises: null,
-        weight: set.subExercises?.[idx]?.weight,
-        reps:   set.subExercises?.[idx]?.reps,
-      }));
-    }
-    const mine = listSets(workingTl, { exerciseName: row.exercise_name });
+    // A station is found by its OWN name, not through its parent -- every
+    // combo in the app is named "Combo", so the parent is not a handle that
+    // distinguishes one superset from the next.
+    const mine = row.depth > 0
+      ? listStationSets(workingTl, row.exercise_name)
+      : listSets(workingTl, { exerciseName: row.exercise_name });
     return mine.length ? mine : null;
+  };
+
+  // ─── Changing WHICH exercise a row is ─────────────────────────────────────
+
+  /**
+   * Rename a logged row, and the events under it, in one move.
+   *
+   * The row and its sets are matched by name — by the station's name for a
+   * combo, by the exercise's for anything else — and the volume maths reads
+   * the events, not the row. So renaming the row alone would leave its sets
+   * stranded under the old name: the totals would stop finding them and
+   * quietly fall back to the flat average. Both or neither.
+   */
+  const changeExercise = (row, name) => {
+    if (!name || name === row.exercise_name) return;
+    const section = textOf(row, 'body_section') ?? row.body_section ?? null;
+    if (workingTl) {
+      setTl(row.depth > 0
+        ? renameStation(workingTl, row.exercise_name, name, section)
+        : renameExercise(workingTl, { exerciseName: row.exercise_name }, name, section));
+    }
+    // What the weight MEANS usually changes with the exercise, and getting it
+    // wrong is the one mistake that silently doubles or halves a session. A
+    // suggestion only, and overridable right below — see LoadTypeChoice.
+    const load = defaultLoadFor(name);
+    setEdits(prev => ({
+      ...prev,
+      [row.id]: {
+        ...prev[row.id],
+        exercise_name: name,
+        ...(load.loadType ? { load_type: load.loadType, bar_kg: load.barKg ?? null } : {}),
+      },
+    }));
+  };
+
+  const changeSection = (row, section) => {
+    if (!section || section === (textOf(row, 'body_section') ?? row.body_section)) return;
+    // The name no longer belongs to the section it is under, so it has to be
+    // chosen again; the picker opens straight onto the new section's list.
+    setEdits(prev => ({ ...prev, [row.id]: { ...prev[row.id], body_section: section } }));
+    setPicking({ rowId: row.id, kind: 'exercise' });
   };
 
   /**
@@ -199,10 +230,7 @@ export default function SessionDetailScreen({ navigation, route }) {
   const applyTl = (row, nextTl) => {
     setTl(nextTl);
     const summarySets = row.depth > 0
-      ? listSets(nextTl, { exerciseName: row.parentName }).map(set => ({
-          weight: set.subExercises?.[row.subIndex ?? 0]?.weight,
-          reps:   set.subExercises?.[row.subIndex ?? 0]?.reps,
-        }))
+      ? listStationSets(nextTl, row.exercise_name)
       : listSets(nextTl, { exerciseName: row.exercise_name });
     setEdits(prev => ({ ...prev, [row.id]: { ...prev[row.id], ...summaryOf(summarySets) } }));
   };
@@ -220,6 +248,13 @@ export default function SessionDetailScreen({ navigation, route }) {
       for (const [rowId, patch] of Object.entries(edits)) {
         const clean = {};
         for (const [k, v] of Object.entries(patch)) {
+          if (TEXT_COLS.has(k)) {
+            // `load_type` and `bar_kg` are a pair: Single and Dumbbells clear
+            // the bar, so null here is a value to write, not a field to skip.
+            if (typeof v === 'string' && v.trim()) clean[k] = v.trim();
+            continue;
+          }
+          if (NULLABLE_NUM_COLS.has(k) && v == null) { clean[k] = null; continue; }
           if (v != null && Number.isFinite(Number(v))) clean[k] = Number(v);
         }
         if (!Object.keys(clean).length) continue;
@@ -308,20 +343,40 @@ export default function SessionDetailScreen({ navigation, route }) {
           const editable = isEditable(row);
           const w = valueOf(row, 'weight_kg');
           const sets = editable ? setsFor(row) : null;
+          const name     = textOf(row, 'exercise_name') ?? row.exercise_name;
+          const section  = textOf(row, 'body_section');
+          const loadType = textOf(row, 'load_type');
           return (
             <View key={row.id} style={[s.card, row.depth > 0 && s.childCard]}>
               <View style={s.cardHead}>
-                <Text style={s.exName} numberOfLines={1}>{row.exercise_name}</Text>
+                {editable ? (
+                  <TouchableOpacity onPress={() => setPicking({ rowId: row.id, kind: 'exercise' })}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Change exercise, currently ${name}`}>
+                    <View style={s.nameRow}>
+                      <Text style={s.exName} numberOfLines={1}>{name}</Text>
+                      <Icon name="chevronDown" size={IconSize.meta} color={Colors.textMuted} />
+                    </View>
+                  </TouchableOpacity>
+                ) : (
+                  <Text style={s.exName} numberOfLines={1}>{name}</Text>
+                )}
                 <View style={s.exSubRow}>
-                  {row.body_section ? <Text style={s.exSub}>{row.body_section}</Text> : null}
-                  {/* Without this the weight field below is a trap: 25 on a
+                  {editable ? (
+                    <TouchableOpacity onPress={() => setPicking({ rowId: row.id, kind: 'section' })}
+                      hitSlop={8} accessibilityRole="button"
+                      accessibilityLabel={`Change body section, currently ${section ?? 'none'}`}>
+                      <Text style={[s.exSub, s.exSubBtn]}>{section ?? 'set a section'}</Text>
+                    </TouchableOpacity>
+                  ) : section ? <Text style={s.exSub}>{section}</Text> : null}
+                  {/* Without this the weights below are a trap: 25 on a
                       dumbbell row means 25 per hand, and correcting it to
                       "what I actually lifted" would double the real load. */}
-                  {loadLabel(row.load_type)
+                  {loadLabel(loadType)
                     ? <Text style={s.exLoad}>
-                        {row.load_type === LOAD_TYPES.DUMBBELL_PAIR
+                        {loadType === LOAD_TYPES.DUMBBELL_PAIR
                           ? 'per hand · ×2'
-                          : `per side · +${row.bar_kg ?? 20} kg bar`}
+                          : `per side · +${valueOf(row, 'bar_kg') ?? 20} kg bar`}
                       </Text>
                     : null}
                 </View>
@@ -334,14 +389,15 @@ export default function SessionDetailScreen({ navigation, route }) {
                    could disagree with what is shown here. */
                 <CompletedSets
                   sets={sets}
-                  onPatch={(at, patch) => applyTl(
-                    { ...row, subIndex: sets[0]?.subIndex },
-                    sets[0]?.subIndex != null
-                      ? patchComboSub(workingTl, at, sets[0].subIndex, patch)
-                      : patchSet(workingTl, at, patch))}
-                  onRemove={(at) => applyTl(
-                    { ...row, subIndex: sets[0]?.subIndex },
-                    removeSet(workingTl, at))}
+                  onPatch={(at, patch) => {
+                    // Each round carries its own station index: where an
+                    // exercise sits in a combo is a fact about that round.
+                    const hit = sets.find(x => x.at === at);
+                    applyTl(row, hit?.subIndex != null
+                      ? patchComboSub(workingTl, at, hit.subIndex, patch)
+                      : patchSet(workingTl, at, patch));
+                  }}
+                  onRemove={(at) => applyTl(row, removeSet(workingTl, at))}
                   allowRemove={row.depth === 0}
                   tone={row.depth > 0 ? Colors.ice : Colors.gold}
                 />
@@ -379,9 +435,52 @@ export default function SessionDetailScreen({ navigation, route }) {
                     : 'nothing to correct here'}
                 </Text>
               )}
+
+              {/* Last, because it reinterprets every number above it rather
+                  than being one of them: the same 20 is 20, 40, or 60 with a
+                  bar, and this is the control that says which. */}
+              {editable ? (
+                <LoadTypeChoice
+                  value={loadType}
+                  barKg={valueOf(row, 'bar_kg')}
+                  onChange={(lt, bar) => setEdits(prev => ({
+                    ...prev,
+                    [row.id]: { ...prev[row.id], load_type: lt, bar_kg: bar },
+                  }))}
+                />
+              ) : null}
             </View>
           );
         })}
+
+        {/* One picker for the whole screen rather than two per row: eighty-odd
+            exercises mounted once each under every row of a long session is a
+            lot of list to carry for a sheet that is open one at a time. */}
+        {(() => {
+          const row = picking ? rows.find(r => r.id === picking.rowId) : null;
+          if (!row) return null;
+          const sec = textOf(row, 'body_section') ?? row.body_section;
+          return (
+            <>
+              <PickerModal
+                visible={picking.kind === 'section'}
+                title="Body section"
+                options={BODY_SECTIONS}
+                selected={sec}
+                onSelect={v => changeSection(row, v)}
+                onClose={() => setPicking(null)}
+              />
+              <PickerModal
+                visible={picking.kind === 'exercise'}
+                title={sec ? `${sec} exercises` : 'Exercise'}
+                options={EXERCISES_BY_SECTION[sec] ?? []}
+                selected={textOf(row, 'exercise_name') ?? row.exercise_name}
+                onSelect={v => changeExercise(row, v)}
+                onClose={() => setPicking(null)}
+              />
+            </>
+          );
+        })()}
 
         <Text style={s.note}>
           Correcting a weight recomputes every total and record that used it —
@@ -443,6 +542,11 @@ const s = StyleSheet.create({
   childCard: { marginInlineStart: Spacing.lg, backgroundColor: Colors.base },
   cardHead:  { gap: 2 },
   exName:    { ...Typography.h3, color: Colors.text },
+  nameRow:   { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm,
+               minHeight: Touch.min },
+  // Underlined rather than tinted: the section is a control, but it must not
+  // compete with the ember of the save bar or the gold of a set you are fixing.
+  exSubBtn:  { textDecorationLine: 'underline', color: Colors.text },
   exSubRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   exLoad: { ...Typography.caption, color: Colors.ice },
   exSub:     { ...Typography.bodySmall, color: Colors.textMuted },
