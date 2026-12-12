@@ -36,6 +36,18 @@ export const DEFAULTS = {
    * is simply ignored by the hero, so nothing has to clean it up.
    */
   pinnedSessionId: null,
+  /**
+   * Template ids in the order you want to see them, or [] for the default
+   * (oldest first, the order they were created).
+   *
+   * Device-local for the same reason the pin is: the list order is a
+   * convenience about the phone in your hand, and syncing it would mean
+   * rearranging the list on one device silently rearranged it on another.
+   * Ids missing from this list -- a template made since, or on another phone
+   * -- sort after the ones named here rather than vanishing, so a stale order
+   * degrades to "the ones I arranged, then the rest".
+   */
+  sessionOrder: [],
 };
 
 /** The increments the weight field offers. 1 first — it is the common case. */

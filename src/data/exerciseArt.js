@@ -51,6 +51,7 @@ const ART = {
   "Hip Thrust": require('../../assets/exercise-art/hip-thrust.jpg'),
   "Incline Bench Press": require('../../assets/exercise-art/incline-bench-press.jpg'),
   "Incline Dumbbell Curl": require('../../assets/exercise-art/incline-dumbbell-curl.jpg'),
+  "Incline Dumbbell Fly": require('../../assets/exercise-art/incline-dumbbell-fly.jpg'),
   "Incline Dumbbell Press": require('../../assets/exercise-art/incline-dumbbell-press.jpg'),
   "Inverted Row": require('../../assets/exercise-art/inverted-row.jpg'),
   "Kickback": require('../../assets/exercise-art/kickback.jpg'),

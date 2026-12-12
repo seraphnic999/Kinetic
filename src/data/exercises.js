@@ -18,6 +18,7 @@ export const EXERCISES_BY_SECTION = {
     'Incline Bench Press',
     'Decline Bench Press',
     'Dumbbell Fly',
+    'Incline Dumbbell Fly',
     'Cable Fly',
     'Push-Ups',
     'Chest Dips',
@@ -158,6 +159,7 @@ export const EXERCISE_LOAD = {
   'Decline Bench Press': BARBELL, 'Close-Grip Bench Press': BARBELL,
   'Dumbbell Bench Press': PAIR, 'Incline Dumbbell Press': PAIR,
   'Dumbbell Fly': PAIR,
+  'Incline Dumbbell Fly': PAIR,
   'Cable Fly': SINGLE, 'Cable Crossover': SINGLE, 'Pec Deck': SINGLE,
   'Machine Chest Press': SINGLE, 'Push-Ups': SINGLE, 'Chest Dips': SINGLE,
 

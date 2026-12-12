@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Platform, View, Text, ScrollView, StyleSheet, ActivityIndicator, AppState,
 } from 'react-native';
-import { NavigationContainer } from '@react-navigation/native';
+import { NavigationContainer, useIsFocused } from '@react-navigation/native';
 import { createStackNavigator } from '@react-navigation/stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { StatusBar } from 'expo-status-bar';
@@ -95,6 +95,45 @@ if (Platform.OS === 'web' && typeof document !== 'undefined') {
 const Stack = createStackNavigator();
 const Tab = createBottomTabNavigator();
 
+/**
+ * Only the focused tab may paint.
+ *
+ * BottomTabView stacks every tab as an `absoluteFill` sibling and relies on
+ * react-native-screens to hide the inactive ones — falling back, when screens
+ * are not doing their job, to `zIndex: -1`, which Android does not reliably
+ * honour. When that falls through, paint order decides instead, so every tab
+ * LATER in the list covers the ones before it. Train is first, which is why
+ * the symptom was "I can get out of Train but never back into it": Stats, Body
+ * and You each sat on top of it, and the tab bar correctly showed TRAIN active
+ * the whole time, because navigation state had switched and only the pixels
+ * had not.
+ *
+ * `display: 'none'` is the one instruction that cannot be ignored or reordered
+ * on either platform. It is layout-only — the screen stays mounted and keeps
+ * its state and scroll position, exactly as a tab should.
+ */
+const tabScene = (Screen) => function TabScene(props) {
+  const isFocused = useIsFocused();
+  return (
+    <View style={[tabSceneStyles.scene, !isFocused && tabSceneStyles.hidden]}
+          pointerEvents={isFocused ? 'auto' : 'none'}>
+      <Screen {...props} />
+    </View>
+  );
+};
+
+const tabSceneStyles = StyleSheet.create({
+  scene:  { flex: 1, backgroundColor: Colors.base },
+  hidden: { display: 'none' },
+});
+
+// Wrapped once at module scope: a component type created during render is a
+// NEW type every render, which would remount the whole tab on each keystroke.
+const TrainTab = tabScene(SessionListScreen);
+const StatsTab = tabScene(DashboardScreen);
+const BodyTab  = tabScene(MetricsScreen);
+const YouTab   = tabScene(YouScreen);
+
 // The four tabs. Everything reachable from here keeps the bar visible; the
 // screens that are MODES — training, the summary you land on after it, the
 // editor — are pushed over the top by the stack below, without it.
@@ -107,10 +146,10 @@ function Tabs() {
         sceneStyle: { backgroundColor: Colors.base },
       }}
     >
-      <Tab.Screen name="Train" component={SessionListScreen} />
-      <Tab.Screen name="Stats" component={DashboardScreen} />
-      <Tab.Screen name="Body"  component={MetricsScreen} />
-      <Tab.Screen name="You"   component={YouScreen} />
+      <Tab.Screen name="Train" component={TrainTab} />
+      <Tab.Screen name="Stats" component={StatsTab} />
+      <Tab.Screen name="Body"  component={BodyTab} />
+      <Tab.Screen name="You"   component={YouTab} />
     </Tab.Navigator>
   );
 }

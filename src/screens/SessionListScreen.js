@@ -80,6 +80,8 @@ export default function SessionListScreen({ navigation }) {
   const [refreshing, setRefresh]  = useState(false);
   const [dialOpen, setDialOpen]   = useState(false);
   const [pinnedId, setPinnedId]   = useState(peekPrefs().pinnedSessionId ?? null);
+  const [order, setOrder]         = useState(peekPrefs().sessionOrder ?? []);
+  const [reordering, setReorder]  = useState(false);
   const swipeRefs = useRef({});
 
   /** The hero gets its own swipe handle; template ids can never collide with it. */
@@ -115,7 +117,11 @@ export default function SessionListScreen({ navigation }) {
     loadSessions().then(v => { if (alive) setSessions(v); });
     syncSessions().then(v => { if (alive) setSessions(v); });
     loadHistory().then(v => { if (alive) setHistory(v); });
-    getPrefs().then(pr => { if (alive) setPinnedId(pr.pinnedSessionId ?? null); });
+    getPrefs().then(pr => {
+      if (!alive) return;
+      setPinnedId(pr.pinnedSessionId ?? null);
+      setOrder(pr.sessionOrder ?? []);
+    });
     return () => { alive = false; };
   }, []));
 
@@ -139,6 +145,34 @@ export default function SessionListScreen({ navigation }) {
 
   const startSession  = (item) => navigation.navigate('Training', { session: item });
   const editSession   = (item) => navigation.navigate('SessionEditor', { session: item });
+
+  /**
+   * The templates in the order to show them.
+   *
+   * Ids named in `order` come first, in that order; anything else — made
+   * since, or on another phone — keeps its default position after them rather
+   * than disappearing, so an order that has gone stale is merely incomplete.
+   */
+  const ordered = useMemo(() => {
+    const list = sessions ?? [];
+    if (!order.length) return list;
+    const rank = new Map(order.map((id, i) => [id, i]));
+    const known = [], rest = [];
+    for (const sx of list) (rank.has(sx.id) ? known : rest).push(sx);
+    known.sort((a, b) => rank.get(a.id) - rank.get(b.id));
+    return [...known, ...rest];
+  }, [sessions, order]);
+
+  /** Move one template one place up or down, and remember it. */
+  const move = async (id, delta) => {
+    const ids = ordered.map(x => x.id);
+    const from = ids.indexOf(id);
+    const to   = from + delta;
+    if (from < 0 || to < 0 || to >= ids.length) return;
+    ids.splice(to, 0, ids.splice(from, 1)[0]);
+    setOrder(ids);
+    await setPref('sessionOrder', ids);
+  };
 
   /**
    * Pin a template to the hero, or release it back to the rotation.
@@ -245,9 +279,37 @@ export default function SessionListScreen({ navigation }) {
   };
 
   // ─── Rows ─────────────────────────────────────────────────────────────────
-  const renderRow = ({ item }) => {
+  const renderRow = ({ item, index }) => {
     const areas = getBodyAreas(item.exercises);
     const count = item.exercises?.length ?? 0;
+
+    // While reordering, the row is not a START button and must not behave like
+    // one. Swipe is off too: a drawer opening under a thumb that is aiming for
+    // an arrow is how you delete a template by accident.
+    if (reordering) {
+      return (
+        <View style={[s.row, s.rowReorder]}>
+          <View style={{ flex: 1, minWidth: 0, gap: Spacing.xs }}>
+            <Text style={s.rowName} numberOfLines={1}>{item.name}</Text>
+            <AreaGlyphs areas={areas} size={IconSize.meta} />
+          </View>
+          <View style={s.moveCol}>
+            <TouchableOpacity style={[s.moveBtn, index === 0 && s.moveBtnOff]}
+              disabled={index === 0} onPress={() => move(item.id, -1)}
+              accessibilityRole="button" accessibilityLabel={`Move ${item.name} up`}>
+              <Icon name="chevronUp" size={IconSize.row}
+                    color={index === 0 ? Colors.textMuted : Colors.text} />
+            </TouchableOpacity>
+            <TouchableOpacity style={[s.moveBtn, index === rest.length - 1 && s.moveBtnOff]}
+              disabled={index === rest.length - 1} onPress={() => move(item.id, 1)}
+              accessibilityRole="button" accessibilityLabel={`Move ${item.name} down`}>
+              <Icon name="chevronDown" size={IconSize.row}
+                    color={index === rest.length - 1 ? Colors.textMuted : Colors.text} />
+            </TouchableOpacity>
+          </View>
+        </View>
+      );
+    }
 
     return (
       <Swipeable
@@ -318,13 +380,31 @@ export default function SessionListScreen({ navigation }) {
             </TouchableOpacity>
           </View>
         </Swipeable>
-        {sessions.length > 1 ? <Text style={s.section}>Your sessions</Text> : null}
+        {sessions.length > 1 ? (
+          <View style={s.heroLabelRow}>
+            <Text style={s.section}>Your sessions</Text>
+            {/* Order is yours to set; the hero is chosen by the pin above. Two
+                separate questions, so two separate controls. */}
+            <TouchableOpacity onPress={() => setReorder(r => !r)} hitSlop={12}
+              accessibilityRole="button"
+              accessibilityLabel={reordering ? 'Finish reordering' : 'Reorder your sessions'}>
+              <Text style={[s.reorderBtn, reordering && { color: Colors.ember }]}>
+                {reordering ? 'DONE' : 'REORDER'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
       </>
     );
   };
 
   const loading = sessions == null;
-  const rest    = nextUp ? (sessions ?? []).filter(x => x.id !== nextUp.id) : (sessions ?? []);
+  // The hero is shown above, so it is not repeated in the list -- except while
+  // reordering, where leaving it out would make the list you are arranging a
+  // different list from the one you see the rest of the time.
+  const rest = reordering
+    ? ordered
+    : (nextUp ? ordered.filter(x => x.id !== nextUp.id) : ordered);
 
   return (
     <View style={s.container}>
@@ -476,6 +556,14 @@ const s = StyleSheet.create({
     paddingHorizontal: Spacing.md, paddingVertical: Spacing.md,
     minHeight: Touch.gym,
   },
+  rowReorder: { borderColor: Colors.ember + '55' },
+  moveCol:    { gap: Spacing.xs },
+  moveBtn:    { width: Touch.min, height: 36, alignItems: 'center', justifyContent: 'center',
+                borderRadius: Radius.sm, backgroundColor: Colors.raised },
+  moveBtnOff: { opacity: 0.35 },
+  reorderBtn: { ...Typography.label, color: Colors.textFaint, marginTop: Spacing.md,
+                marginBottom: Spacing.xs },
+
   rowName: { ...Typography.h3, color: Colors.text },
   rowMeta: { ...Typography.caption, color: Colors.textMuted },
 

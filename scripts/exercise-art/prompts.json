@@ -84,6 +84,17 @@
       "end": "on the same bench, arms brought together straight above his chest in a wide arc, dumbbells almost touching, elbows still slightly bent.",
       "gear": "The bench is a mid-grey padded flat bench on a light steel frame. The dumbbells are bright brushed steel with round stacked plates."
     },
+    "Incline Dumbbell Fly": {
+      "slug": "incline-dumbbell-fly",
+      "primary": "UPPER PECTORAL muscles of the chest, the clavicular head just below the collarbone",
+      "secondary": [
+        "FRONT DELTOID muscles of the shoulders"
+      ],
+      "view": "side",
+      "start": "lying back on a bench inclined about 45 degrees, both arms opened wide out to the sides at shoulder level, elbows slightly bent and held there, a brushed steel dumbbell in each hand, palms facing each other.",
+      "end": "on the same inclined bench, both arms brought together in a wide arc straight above his upper chest, the dumbbells almost touching, elbows still slightly bent -- an arc, never a press.",
+      "gear": "A mid-grey padded bench set at a 45 degree incline on a light steel frame, and two bright brushed steel dumbbells with round stacked plates."
+    },
     "Cable Fly": {
       "slug": "cable-fly",
       "primary": "PECTORAL muscles of the chest",
