@@ -122,11 +122,15 @@ function RegularExerciseForm({ exercise, onChange }) {
         title="Select Exercise"
         options={exerciseOptions}
         // Picking the exercise also answers what its weight means: a
-        // Dumbbell Curl is a pair, a Bench Press is a bar. Re-applied on every
-        // change of name, because a load type set for the PREVIOUS exercise is
-        // not an opinion about this one. Spread last, and empty for a name we
-        // have no view on, so 'Other' keeps whatever was chosen by hand.
-        onSelect={name => onChange({ ...exercise, name, customName: '', ...defaultLoadFor(name) })}
+        // Dumbbell Curl is a pair, a Bench Press is a bar. Only a SUGGESTION,
+        // and only on a real change of name -- a bench press is pressed with
+        // dumbbells often enough, and re-confirming the name you already had
+        // must not quietly undo the load type you then chose by hand. Empty
+        // for a name we have no view on, so 'Other' keeps its own setting.
+        onSelect={name => onChange({
+          ...exercise, name, customName: '',
+          ...(name === exercise.name ? {} : defaultLoadFor(name)),
+        })}
         onClose={() => setShowExercise(false)}
       />
     </View>

@@ -645,7 +645,7 @@ function ExercisePicker({ value, onChange }) {
             <View style={qam.chipRow}>
               {(EXERCISES_BY_SECTION[bodySection] ?? []).map(n => (
                 <TouchableOpacity key={n} style={[qam.chip, name === n && qam.chipActive]}
-                  onPress={() => onChange({ name: n, ...defaultLoadFor(n) })}>
+                  onPress={() => onChange({ name: n, ...(n === name ? {} : defaultLoadFor(n)) })}>
                   <Text style={[qam.chipTxt, name === n && qam.chipActiveTxt]}>{n}</Text>
                 </TouchableOpacity>
               ))}
