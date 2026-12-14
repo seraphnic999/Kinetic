@@ -396,6 +396,11 @@ function ComboDetail({ exercise, state, onUpdate, sets, onPatchSet, onRemoveSet 
 
               {isOpen && (
                 <View style={d.stationBody}>
+                  {/* Same picture a single lift gets, in the same place: first,
+                      before the numbers. Only on the open station -- five of
+                      these stacked would bury the circuit the closed rows
+                      exist to show you. Tap to enlarge. */}
+                  <ExerciseArt name={nm} height={110} />
                   <LastTime exerciseName={nm} targetReps={r} currentKg={w}
                             loadType={lt} onTake={v => setW(idx, v)} />
                   <LoadTypeChoice value={lt} barKg={bk}
