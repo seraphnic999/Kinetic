@@ -434,6 +434,7 @@ function WarmupDetail({ exercise, state, onToggle }) {
         <Text style={wu.timer}>{formatTime(state.timeLeft)}</Text>
         <Text style={wu.label}>{done ? 'DONE' : state.isRunning ? 'RUNNING' : 'PAUSED'}</Text>
       </View>
+      <ExerciseArt name={exercise?.warmupType} height={110} />
       {done && <View style={d.doneBadge}><Icon name="statusComplete" size={IconSize.pip} color={Colors.gold} /><Text style={d.doneText}>Warmup Complete!</Text></View>}
     </View>
   );
@@ -516,6 +517,10 @@ function IntervalsDetail({ exercise, state, onToggle, onUpdateReps }) {
           />
         </View>
       </View>
+      {/* Intervals are run/walk on the treadmill, so they borrow its picture
+          rather than having one of their own -- there is nothing a separate
+          render could show that this one does not. */}
+      <ExerciseArt name={CARDIO_TYPE_LABELS[CARDIO_TYPES.TREADMILL]} height={110} />
       {done && <View style={d.doneBadge}><Icon name="statusComplete" size={IconSize.pip} color={Colors.gold} /><Text style={d.doneText}>Intervals Complete!</Text></View>}
     </View>
   );
@@ -568,6 +573,8 @@ function CardioLengthDetail({ state, onToggle, onUpdateSpeed, onUpdateIncline })
           <View style={[iv.progressFill, { width: trackW * progress, backgroundColor: Colors.ember }]} />
         </View>
       </View>
+
+      <ExerciseArt name={label} height={110} />
 
       <View style={d.stepperRow}>
         <Stepper size="large" label="SPEED (km/h)" value={state.speedKmh ?? 6} min={1} max={30}
@@ -830,6 +837,7 @@ function QuickAddModal({ exercises, onAdd, onClose }) {
                   </TouchableOpacity>
                 ))}
               </View>
+              <ExerciseArt name={warmupType} height={110} style={qam.art} />
               <Text style={qam.fieldLabel}>Duration (seconds)</Text>
               <View style={qam.stepperRow}>
                 <Stepper value={warmupDur} onChange={setWarmupDur} min={10} max={3600} label="Seconds" />
@@ -904,6 +912,7 @@ function QuickAddModal({ exercises, onAdd, onClose }) {
                   </TouchableOpacity>
                 ))}
               </View>
+              <ExerciseArt name={CARDIO_TYPE_LABELS[cardioSubtype]} height={110} style={qam.art} />
 
               {cardioSubtype === CARDIO_TYPES.INTERVALS && (
                 <>

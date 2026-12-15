@@ -30,6 +30,13 @@ L.append("")
 L.append("const ART = {")
 for name, e in pairs:
     L.append("  %s: require('../../assets/exercise-art/%s.jpg')," % (json.dumps(name), e['slug']))
+for alias, target in sorted(P.get('aliases', {}).items()):
+    # A second name the app already uses for the same picture -- the warmup
+    # type "Steps" IS the stair machine. Emitted as its own require rather than
+    # a reference, so the alias costs nothing at runtime and the bundler still
+    # sees one asset.
+    L.append("  %s: require('../../assets/exercise-art/%s.jpg'),  // = %s"
+             % (json.dumps(alias), P['exercises'][target]['slug'], target))
 L.append("};")
 L.append("")
 L.append("// The colour the illustrations were flattened onto. Must equal Colors.surface.")

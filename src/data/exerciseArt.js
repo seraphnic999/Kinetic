@@ -91,11 +91,15 @@ const ART = {
   "Skull Crusher": require('../../assets/exercise-art/skull-crusher.jpg'),
   "Spider Curl": require('../../assets/exercise-art/spider-curl.jpg'),
   "Squat": require('../../assets/exercise-art/squat.jpg'),
+  "Stairs": require('../../assets/exercise-art/stairs.jpg'),
   "Straight-Arm Pulldown": require('../../assets/exercise-art/straight-arm-pulldown.jpg'),
   "T-Bar Row": require('../../assets/exercise-art/t-bar-row.jpg'),
+  "Treadmill": require('../../assets/exercise-art/treadmill.jpg'),
   "Tricep Dips": require('../../assets/exercise-art/tricep-dips.jpg'),
   "Tricep Pushdown": require('../../assets/exercise-art/tricep-pushdown.jpg'),
   "Upright Row": require('../../assets/exercise-art/upright-row.jpg'),
+  "Intervals": require('../../assets/exercise-art/treadmill.jpg'),  // = Treadmill
+  "Steps": require('../../assets/exercise-art/stairs.jpg'),  // = Stairs
 };
 
 // The colour the illustrations were flattened onto. Must equal Colors.surface.

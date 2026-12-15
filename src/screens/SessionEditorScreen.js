@@ -156,6 +156,7 @@ function WarmupForm({ exercise, onChange }) {
           </Text>
           <Icon name="chevronDown" size={IconSize.meta} color={Colors.textMuted} />
         </TouchableOpacity>
+        <ExerciseArt name={exercise.warmupType} height={110} style={formStyles.art} />
       </View>
       <View style={formStyles.timerRow}>
         <Stepper label="Seconds" value={exercise.duration ?? 180} onChange={v => onChange({ ...exercise, duration: v })} min={10} max={3600} />
@@ -188,6 +189,7 @@ function IntervalsForm({ exercise, onChange }) {
           </TouchableOpacity>
         ))}
       </View>
+      <ExerciseArt name={CARDIO_TYPE_LABELS[cardioType]} height={110} style={formStyles.art} />
 
       {cardioType === CARDIO_TYPES.INTERVALS && (
         <>
